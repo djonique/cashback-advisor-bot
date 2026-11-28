@@ -8,7 +8,6 @@ import com.djonique.cashbackadvbot.dto.UserRef;
 import com.djonique.cashbackadvbot.service.SelectionService;
 import com.djonique.cashbackadvbot.util.TextLimiter;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 
@@ -26,35 +25,20 @@ import java.util.stream.Collectors;
  */
 @Component
 @RequiredArgsConstructor
-@Slf4j
 public class MySelectionsHandler {
 
     private static final String MY_SELECTIONS_TITLE =
             "📊 Ваши категории кешбэка на текущий месяц:";
-    private static final String NO_SELECTIONS_TEXT =
-            "У вас пока нет настроенных категорий на этот месяц.\n\n"
-                    + "Нажмите «⚙️ Настроить кешбэк», чтобы выбрать категории.";
+    private static final String NO_SELECTIONS_TEXT = """
+            У вас пока нет настроенных категорий на этот месяц.
+            
+            Нажмите «⚙️ Настроить кешбэк», чтобы выбрать категории.""";
     private static final String ALL_PURCHASES_SLUG = "all_purchases";
 
     private final BotSender botSender;
     private final KeyboardFactory keyboardFactory;
     private final CallbackSupport callbackSupport;
     private final SelectionService selectionService;
-
-    public void show(CallbackQuery callbackQuery, UserRef user) {
-        if (user == null) {
-            botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);
-            return;
-        }
-
-        List<ActiveSelectionDto> selections = selectionService.getActiveSelections(user.id());
-        if (!callbackSupport.editOrSend(callbackQuery, buildMySelectionsText(selections),
-                keyboardFactory.getBackToMainKeyboard())) {
-            botSender.answerCallback(callbackQuery.getId(), BotMessages.MENU_UPDATE_FAILED);
-            return;
-        }
-        botSender.answerCallback(callbackQuery.getId(), null);
-    }
 
     /*
      * Группирует настройки по банку. Внутри банка «Все покупки» всегда первая,
@@ -97,5 +81,20 @@ public class MySelectionsHandler {
 
     private static String formatPercent(BigDecimal percent) {
         return percent == null ? "?" : percent.stripTrailingZeros().toPlainString();
+    }
+
+    public void show(CallbackQuery callbackQuery, UserRef user) {
+        if (user == null) {
+            botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);
+            return;
+        }
+
+        List<ActiveSelectionDto> selections = selectionService.getActiveSelections(user.id());
+        if (!callbackSupport.editOrSend(callbackQuery, buildMySelectionsText(selections),
+                keyboardFactory.getBackToMainKeyboard())) {
+            botSender.answerCallback(callbackQuery.getId(), BotMessages.MENU_UPDATE_FAILED);
+            return;
+        }
+        botSender.answerCallback(callbackQuery.getId(), null);
     }
 }

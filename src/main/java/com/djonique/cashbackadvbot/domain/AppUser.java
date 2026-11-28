@@ -21,7 +21,7 @@ public class AppUser {
     @Column(name = "telegram_chat_id", nullable = false)
     private Long telegramChatId;
 
-    @Column(name = "username", length = 255)
+    @Column(name = "username")
     private String username;
 
     /*

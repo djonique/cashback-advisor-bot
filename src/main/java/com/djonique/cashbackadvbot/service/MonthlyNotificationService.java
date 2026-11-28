@@ -133,7 +133,7 @@ public class MonthlyNotificationService {
                 }
             }
 
-            lastId = users.get(users.size() - 1).getId();
+            lastId = users.getLast().getId();
             log.info("Новый месяц: zone={}, month={}, lastId={}, отправлено={}",
                     zone, month, lastId, sent);
         }

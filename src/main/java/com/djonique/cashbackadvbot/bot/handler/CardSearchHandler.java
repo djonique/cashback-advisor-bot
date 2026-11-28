@@ -13,7 +13,6 @@ import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 
 @Component
 @RequiredArgsConstructor
-@Slf4j
 public class CardSearchHandler {
 
     private static final String CHOOSE_SEARCH_TEXT = "Выберите способ поиска:";

@@ -5,7 +5,6 @@ import com.djonique.cashbackadvbot.domain.AppUser;
 import com.djonique.cashbackadvbot.domain.PaymentInbox;
 import com.djonique.cashbackadvbot.domain.Store;
 import com.djonique.cashbackadvbot.domain.UserState;
-import com.djonique.cashbackadvbot.service.PaymentInboxService;
 import com.djonique.cashbackadvbot.service.StaticCatalogService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Tag;
