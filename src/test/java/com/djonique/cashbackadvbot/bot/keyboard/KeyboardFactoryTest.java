@@ -173,8 +173,11 @@ class KeyboardFactoryTest {
         assertThat(button.getWebApp()).isNotNull();
         assertThat(button.getWebApp().getUrl()).isEqualTo("https://example.com/mini-app/");
         assertThat(markup.getResizeKeyboard()).isTrue();
-        // Клавиатура нужна один раз: после открытия Mini App она прячется.
-        assertThat(markup.getOneTimeKeyboard()).isTrue();
+        /*
+         * Клавиатура не one-time: иначе после первого нажатия Telegram её
+         * прячет, и следующее сообщение с кнопкой уже не показывает её.
+         */
+        assertThat(markup.getOneTimeKeyboard()).isNull();
     }
 
     @Test

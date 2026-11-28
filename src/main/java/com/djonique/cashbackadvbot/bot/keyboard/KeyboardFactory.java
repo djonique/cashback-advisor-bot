@@ -146,7 +146,10 @@ public class KeyboardFactory {
     /*
      * Кнопка запуска Mini App обязана быть KeyboardButton.web_app: только для
      * неё Telegram присылает боту web_app_data с определённой зоной.
-     * oneTimeKeyboard прячет клавиатуру сразу после нажатия.
+     *
+     * oneTimeKeyboard здесь не используем: после первого нажатия Telegram прячет
+     * такую клавиатуру, и следующее сообщение с ней уже не показывает кнопку.
+     * resizeKeyboard компактно укладывает единственную кнопку.
      *
      * null — Mini App не настроен; вызывающий код тогда показывает ошибку.
      */
@@ -160,7 +163,6 @@ public class KeyboardFactory {
                         .webApp(new WebAppInfo(botProperties.getMiniAppUrl()))
                         .build())))
                 .resizeKeyboard(true)
-                .oneTimeKeyboard(true)
                 .build();
     }
 
