@@ -11,7 +11,9 @@ import com.djonique.cashbackadvbot.repository.AppUserRepository;
 import com.djonique.cashbackadvbot.service.TimeZoneService;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardButton;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -144,7 +146,7 @@ class KeyboardFactoryTest {
     }
 
     @Test
-    void shouldAddMiniAppButton_whenHttpsUrlConfigured() {
+    void shouldAddMiniAppCallbackButton_whenHttpsUrlConfigured() {
         botProperties.setMiniAppUrl("https://example.com/mini-app/");
 
         InlineKeyboardMarkup markup = keyboardFactory.getTimeZoneKeyboard(
@@ -152,9 +154,34 @@ class KeyboardFactoryTest {
 
         InlineKeyboardButton button = markup.getKeyboard().getFirst().getFirst();
         assertThat(button.getText()).isEqualTo("📍 Определить автоматически");
-        assertThat(button.getCallbackData()).isNull();
+        assertThat(button.getCallbackData()).isEqualTo(CallbackData.ZONE_AUTO);
+        /*
+         * Inline-кнопка не может отправить web_app_data: Telegram доставляет
+         * его только для KeyboardButton.web_app (reply-клавиатура ниже).
+         */
+        assertThat(button.getWebApp()).isNull();
+    }
+
+    @Test
+    void shouldBuildWebAppReplyKeyboard_whenHttpsUrlConfigured() {
+        botProperties.setMiniAppUrl("https://example.com/mini-app/");
+
+        ReplyKeyboardMarkup markup = keyboardFactory.getMiniAppReplyKeyboard();
+
+        KeyboardButton button = markup.getKeyboard().getFirst().getFirst();
+        assertThat(button.getText()).isEqualTo("📍 Определить автоматически");
         assertThat(button.getWebApp()).isNotNull();
         assertThat(button.getWebApp().getUrl()).isEqualTo("https://example.com/mini-app/");
+        assertThat(markup.getResizeKeyboard()).isTrue();
+        // Клавиатура нужна один раз: после открытия Mini App она прячется.
+        assertThat(markup.getOneTimeKeyboard()).isTrue();
+    }
+
+    @Test
+    void shouldNotBuildWebAppReplyKeyboard_whenUrlIsNotHttps() {
+        botProperties.setMiniAppUrl("http://example.com/mini-app/");
+
+        assertThat(keyboardFactory.getMiniAppReplyKeyboard()).isNull();
     }
 
     @Test

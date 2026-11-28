@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 
 /*
  * Настройки внутри мастера «Настроить кешбэк»: напоминания и часовой пояс.
@@ -27,6 +28,11 @@ public class SettingsHandler {
 
             По нему определяется, когда наступает новый месяц и когда придёт
             напоминание: 1-го числа в 00:05 по вашему времени.""";
+    private static final String MINI_APP_HINT_TEXT = """
+            📍 Нажмите кнопку «Определить автоматически» под полем ввода.
+
+            Страница возьмёт часовой пояс из настроек телефона и пришлёт его боту —
+            вводить ничего не нужно.""";
 
     private final UserService userService;
     private final TimeZoneService timeZoneService;
@@ -64,6 +70,29 @@ public class SettingsHandler {
             return;
         }
         botSender.answerCallback(callbackQuery.getId(), null);
+    }
+
+    /*
+     * Mini App открывается только кнопкой reply-клавиатуры: для inline-кнопки
+     * Telegram не доставляет web_app_data, и сохранённая вручную зона
+     * оставалась бы прежней. Поэтому сначала отправляем отдельное сообщение
+     * с такой кнопкой, а не открываем страницу прямо из inline-клавиатуры.
+     */
+    public void showMiniAppButton(CallbackQuery callbackQuery, UserRef user) {
+        if (user == null) {
+            botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);
+            return;
+        }
+
+        ReplyKeyboardMarkup keyboard = keyboardFactory.getMiniAppReplyKeyboard();
+        Long chatId = callbackSupport.getChatId(callbackQuery);
+        if (keyboard == null || chatId == null) {
+            botSender.answerCallback(callbackQuery.getId(), BotMessages.MENU_UPDATE_FAILED);
+            return;
+        }
+
+        botSender.answerCallback(callbackQuery.getId(), null);
+        botSender.send(chatId, MINI_APP_HINT_TEXT, keyboard);
     }
 
     public void selectTimeZone(String data, CallbackQuery callbackQuery, UserRef user) {

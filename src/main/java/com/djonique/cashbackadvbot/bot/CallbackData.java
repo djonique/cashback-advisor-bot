@@ -21,6 +21,7 @@ public final class CallbackData {
 
     public static final String NOTIFY_TOGGLE = "notify:toggle";
     public static final String ZONE_MENU = "zone:menu";
+    public static final String ZONE_AUTO = "zone:auto";
     public static final String ZONE_SET_PREFIX = "zone:set:";
 
     public static final String NEW_CARD_PREFIX = "new_card:";

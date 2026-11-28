@@ -4,7 +4,18 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Часовой пояс — Cashback Advisor</title>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <!--
+        Локальная копия официального telegram-web-app.js: telegram.org не всегда
+        доступен с мобильных операторов, а без этого скрипта window.Telegram.WebApp
+        не появляется и отправка зоны не работает.
+    -->
+    <script src="./telegram-web-app.js"></script>
+    <script>
+        // Страховка: если локальная копия почему-то не загрузилась, берём CDN.
+        if (!window.Telegram || !window.Telegram.WebApp) {
+            document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
+        }
+    </script>
     <style>
         :root {
             --bg: #ffffff;
@@ -172,6 +183,15 @@
             sendBtn.disabled = true;
         }
 
+        /*
+         * Подсказка без блокировки кнопки: в части клиентов initData пустой,
+         * и это ещё не значит, что страница открыта вне Telegram.
+         */
+        function showHint(text) {
+            errorEl.textContent = text;
+            errorEl.hidden = false;
+        }
+
         function renderLocalTime() {
             if (!zone) {
                 return;
@@ -226,13 +246,23 @@
             tg.onEvent('themeChanged', applyTheme);
         }
 
+        /*
+         * initData приходит не всегда (у части клиентов он пустой, например при
+         * запуске из inline-кнопки), поэтому «мы внутри Telegram» проверяем по
+         * мосту: Android и Desktop дают TelegramWebviewProxy, Web — iframe.
+         */
+        function hasTelegramBridge() {
+            return !!tg && (!!tg.initData || !!window.TelegramWebviewProxy
+                || (window.parent != null && window.parent !== window));
+        }
+
         sendBtn.addEventListener('click', send);
         detectZone();
         setInterval(renderLocalTime, 30000);
 
-        // Вне Telegram данных некуда отправить: честно предупреждаем сразу.
-        if (!tg || !tg.initData) {
-            showError('Откройте эту страницу кнопкой «Определить автоматически» в боте.');
+        // В обычном браузере отправлять некуда: подсказываем, но кнопку не гасим.
+        if (!hasTelegramBridge()) {
+            showHint('Откройте эту страницу кнопкой «Определить автоматически» в боте.');
         }
     })();
 </script>

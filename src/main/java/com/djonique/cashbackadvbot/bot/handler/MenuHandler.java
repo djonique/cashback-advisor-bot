@@ -96,6 +96,7 @@ public class MenuHandler {
             case CallbackData.SETUP_DONE -> setupHandler.handleDone(callbackQuery, user);
             case CallbackData.NOTIFY_TOGGLE -> settingsHandler.toggleNotifications(callbackQuery, user);
             case CallbackData.ZONE_MENU -> settingsHandler.showTimeZones(callbackQuery, user);
+            case CallbackData.ZONE_AUTO -> settingsHandler.showMiniAppButton(callbackQuery, user);
             case CallbackData.MENU_NEW_CARD -> newCardHandler.showMenu(callbackQuery);
             case CallbackData.MENU_SUPPORT -> donationHandler.showMenu(callbackQuery);
             case CallbackData.DONATE_STARS -> donationHandler.showStarsMenu(callbackQuery);
@@ -115,6 +116,7 @@ public class MenuHandler {
         return data.equals(CallbackData.SETUP_DONE)
                 || data.equals(CallbackData.NOTIFY_TOGGLE)
                 || data.equals(CallbackData.ZONE_MENU)
+                || data.equals(CallbackData.ZONE_AUTO)
                 || data.startsWith(CallbackData.ZONE_SET_PREFIX)
                 || data.startsWith(CallbackData.SETUP_BANK_PREFIX)
                 || data.startsWith(CallbackData.SETUP_TOGGLE_PREFIX);

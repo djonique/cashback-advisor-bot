@@ -12,7 +12,10 @@ import com.djonique.cashbackadvbot.service.TimeZoneService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow;
 import org.telegram.telegrambots.meta.api.objects.webapp.WebAppInfo;
 
 import java.net.URLEncoder;
@@ -34,6 +37,7 @@ public class KeyboardFactory {
     private static final String SHARE_INVITE_TEXT =
             "Попробуй этого бота для выбора кешбэка!";
     private static final String SHARE_BUTTON_TEXT = "Отправить друзьям";
+    private static final String MINI_APP_BUTTON_TEXT = "📍 Определить автоматически";
     private static final String ALL_PURCHASES_SLUG = "all_purchases";
     private static final Set<String> ALL_PURCHASES_NAMES =
             Set.of("Все покупки", "На все покупки", "На все", "На всё");
@@ -118,12 +122,13 @@ public class KeyboardFactory {
          * Mini App сам определяет зону телефона и присылает её боту.
          * Кнопка требует HTTPS-адрес, поэтому без настроенного URL её нет,
          * а города ниже остаются рабочим запасным вариантом.
+         *
+         * Здесь именно callback, а не web_app: Telegram доставляет web_app_data
+         * только для Mini App, открытого кнопкой reply-клавиатуры. Поэтому
+         * сначала показываем такую кнопку (getMiniAppReplyKeyboard).
          */
         if (botProperties.hasMiniApp()) {
-            builder.keyboardRow(List.of(InlineKeyboardButton.builder()
-                    .text("📍 Определить автоматически")
-                    .webApp(new WebAppInfo(botProperties.getMiniAppUrl()))
-                    .build()));
+            builder.keyboardRow(List.of(button(MINI_APP_BUTTON_TEXT, CallbackData.ZONE_AUTO)));
         }
         for (int i = 0; i < options.size(); i += 2) {
             List<InlineKeyboardButton> row = new ArrayList<>(2);
@@ -136,6 +141,27 @@ public class KeyboardFactory {
         }
         builder.keyboardRow(List.of(button("🔙 " + BotButtons.BACK, CallbackData.MENU_SETUP)));
         return builder.build();
+    }
+
+    /*
+     * Кнопка запуска Mini App обязана быть KeyboardButton.web_app: только для
+     * неё Telegram присылает боту web_app_data с определённой зоной.
+     * oneTimeKeyboard прячет клавиатуру сразу после нажатия.
+     *
+     * null — Mini App не настроен; вызывающий код тогда показывает ошибку.
+     */
+    public ReplyKeyboardMarkup getMiniAppReplyKeyboard() {
+        if (!botProperties.hasMiniApp()) {
+            return null;
+        }
+        return ReplyKeyboardMarkup.builder()
+                .keyboardRow(new KeyboardRow(List.of(KeyboardButton.builder()
+                        .text(MINI_APP_BUTTON_TEXT)
+                        .webApp(new WebAppInfo(botProperties.getMiniAppUrl()))
+                        .build())))
+                .resizeKeyboard(true)
+                .oneTimeKeyboard(true)
+                .build();
     }
 
     /*

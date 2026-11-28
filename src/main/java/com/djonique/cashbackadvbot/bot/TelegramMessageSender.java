@@ -11,6 +11,7 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageRe
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
@@ -31,7 +32,7 @@ public class TelegramMessageSender implements BotSender {
     }
 
     @Override
-    public boolean send(Long chatId, String text, InlineKeyboardMarkup keyboard) {
+    public boolean send(Long chatId, String text, ReplyKeyboard keyboard) {
         return sendAndGetMessage(chatId, text, keyboard) != null;
     }
 
@@ -41,7 +42,7 @@ public class TelegramMessageSender implements BotSender {
      * в следующий тик.
      */
     @Override
-    public SendOutcome sendOutcome(Long chatId, String text, InlineKeyboardMarkup keyboard) {
+    public SendOutcome sendOutcome(Long chatId, String text, ReplyKeyboard keyboard) {
         SendMessage message = buildMessage(chatId, text, keyboard);
         try {
             telegramApiExecutor.executeWithRetry(sender(), s -> s.execute(message));
@@ -59,7 +60,7 @@ public class TelegramMessageSender implements BotSender {
     }
 
     @Override
-    public Integer sendWithMessageId(Long chatId, String text, InlineKeyboardMarkup keyboard) {
+    public Integer sendWithMessageId(Long chatId, String text, ReplyKeyboard keyboard) {
         Message sent = sendAndGetMessage(chatId, text, keyboard);
         return sent != null ? sent.getMessageId() : null;
     }
@@ -77,7 +78,7 @@ public class TelegramMessageSender implements BotSender {
 
     private Message sendAndGetMessage(Long chatId,
                                       String text,
-                                      InlineKeyboardMarkup keyboard) {
+                                      ReplyKeyboard keyboard) {
         SendMessage message = buildMessage(chatId, text, keyboard);
         try {
             return telegramApiExecutor.executeWithRetry(sender(), s -> s.execute(message));
@@ -88,7 +89,7 @@ public class TelegramMessageSender implements BotSender {
         }
     }
 
-    private SendMessage buildMessage(Long chatId, String text, InlineKeyboardMarkup keyboard) {
+    private SendMessage buildMessage(Long chatId, String text, ReplyKeyboard keyboard) {
         SendMessage message = new SendMessage();
         message.setChatId(chatId);
         message.setText(text);

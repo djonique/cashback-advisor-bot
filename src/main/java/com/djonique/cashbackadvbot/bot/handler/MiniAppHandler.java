@@ -35,7 +35,7 @@ public class MiniAppHandler {
     private static final String REMINDER_ENABLED_TEXT =
             "Напоминание о настройке кешбэка придёт 1-го числа в 00:05 по вашему времени.";
     private static final String REMINDER_DISABLED_TEXT =
-            "Напоминания отключены — включить их можно в разделе «Настроить кэшбэк».";
+            "Напоминания отключены — включить их можно в разделе «⚙️ Настроить кешбэк».";
 
     private final UserService userService;
     private final TimeZoneService timeZoneService;
