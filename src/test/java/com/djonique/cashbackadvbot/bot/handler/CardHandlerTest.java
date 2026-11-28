@@ -45,7 +45,7 @@ class CardHandlerTest {
     void shouldRejectInvalidMcc_withoutCallingAdvisor() {
         UserRef user = user();
 
-        handler.handleInput(user, "12", DialogState.CARD_INPUT_MCC);
+        handler.handleInput(user, "12", DialogState.AWAITING_CARD_QUERY);
 
         verify(cashbackAdvisorService, never()).recommend(any(), anyString());
         verify(botSender).send(eq(user.telegramChatId()),
@@ -56,7 +56,7 @@ class CardHandlerTest {
     void shouldRejectDigitsOfWrongLength_inAnyState() {
         UserRef user = user();
 
-        handler.handleInput(user, "12345", DialogState.CARD_INPUT_STORE);
+        handler.handleInput(user, "12345", DialogState.AWAITING_CARD_QUERY);
 
         verify(cashbackAdvisorService, never()).recommend(any(), anyString());
         verify(botSender).send(eq(user.telegramChatId()),
@@ -68,7 +68,7 @@ class CardHandlerTest {
         UserRef user = user();
         when(cashbackAdvisorService.recommend(1L, "Пятёрочка")).thenReturn(List.of());
 
-        handler.handleInput(user, "Пятёрочка", DialogState.CARD_INPUT_STORE);
+        handler.handleInput(user, "Пятёрочка", DialogState.AWAITING_CARD_QUERY);
 
         verify(userStateService).clearState(1L);
         verify(botSender).send(eq(user.telegramChatId()),
@@ -82,7 +82,7 @@ class CardHandlerTest {
                 new RecommendationDto("Bank1", "Супермаркеты", new BigDecimal("5.00")),
                 new RecommendationDto("Bank2", "Продукты", new BigDecimal("3"))));
 
-        handler.handleInput(user, "5411", DialogState.CARD_INPUT_MCC);
+        handler.handleInput(user, "5411", DialogState.AWAITING_CARD_QUERY);
 
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         verify(botSender).send(any(), text.capture(), any());
@@ -101,7 +101,7 @@ class CardHandlerTest {
         }
         when(cashbackAdvisorService.recommend(1L, "5411")).thenReturn(many);
 
-        handler.handleInput(user, "5411", DialogState.CARD_INPUT_MCC);
+        handler.handleInput(user, "5411", DialogState.AWAITING_CARD_QUERY);
 
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         verify(botSender).send(any(), text.capture(), any());

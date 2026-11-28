@@ -32,7 +32,8 @@ public class PaymentService {
     private static final String DESCRIPTION = "Поддержка проекта «Кешбэк Советник»";
     private static final String FIAT_CURRENCY = "RUB";
     private static final String STARS_CURRENCY = "XTR";
-    private static final String STARS_PROVIDER_TOKEN = "";
+    // Везде написано, что токен должен быть пустым, но работает только, если он НЕ ПУСТОЙ
+    private static final String STARS_PROVIDER_TOKEN = "xtr";
     private static final String STARS_PRICE_LABEL = "Донат";
     // Неоплаченный счёт живёт сутки: TTL проверяется в validatePreCheckout.
     private static final Duration INVOICE_TTL = Duration.ofHours(24);

@@ -11,9 +11,7 @@ import com.djonique.cashbackadvbot.repository.AppUserRepository;
 import com.djonique.cashbackadvbot.service.TimeZoneService;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
-import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardButton;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -143,61 +141,6 @@ class KeyboardFactoryTest {
                         CallbackData.ZONE_SET_PREFIX + "Europe/Moscow",
                         CallbackData.ZONE_SET_PREFIX + "Asia/Vladivostok",
                         CallbackData.MENU_SETUP);
-    }
-
-    @Test
-    void shouldAddMiniAppCallbackButton_whenHttpsUrlConfigured() {
-        botProperties.setMiniAppUrl("https://example.com/mini-app/");
-
-        InlineKeyboardMarkup markup = keyboardFactory.getTimeZoneKeyboard(
-                List.of(new ZoneOption("Europe/Moscow", "Москва")), "Europe/Moscow");
-
-        InlineKeyboardButton button = markup.getKeyboard().getFirst().getFirst();
-        assertThat(button.getText()).isEqualTo("📍 Определить автоматически");
-        assertThat(button.getCallbackData()).isEqualTo(CallbackData.ZONE_AUTO);
-        /*
-         * Inline-кнопка не может отправить web_app_data: Telegram доставляет
-         * его только для KeyboardButton.web_app (reply-клавиатура ниже).
-         */
-        assertThat(button.getWebApp()).isNull();
-    }
-
-    @Test
-    void shouldBuildWebAppReplyKeyboard_whenHttpsUrlConfigured() {
-        botProperties.setMiniAppUrl("https://example.com/mini-app/");
-
-        ReplyKeyboardMarkup markup = keyboardFactory.getMiniAppReplyKeyboard();
-
-        KeyboardButton button = markup.getKeyboard().getFirst().getFirst();
-        assertThat(button.getText()).isEqualTo("📍 Определить автоматически");
-        assertThat(button.getWebApp()).isNotNull();
-        assertThat(button.getWebApp().getUrl()).isEqualTo("https://example.com/mini-app/");
-        assertThat(markup.getResizeKeyboard()).isTrue();
-        /*
-         * Клавиатура не one-time: иначе после первого нажатия Telegram её
-         * прячет, и следующее сообщение с кнопкой уже не показывает её.
-         */
-        assertThat(markup.getOneTimeKeyboard()).isNull();
-    }
-
-    @Test
-    void shouldNotBuildWebAppReplyKeyboard_whenUrlIsNotHttps() {
-        botProperties.setMiniAppUrl("http://example.com/mini-app/");
-
-        assertThat(keyboardFactory.getMiniAppReplyKeyboard()).isNull();
-    }
-
-    @Test
-    void shouldHideMiniAppButton_whenUrlIsNotHttps() {
-        botProperties.setMiniAppUrl("http://example.com/mini-app/");
-
-        InlineKeyboardMarkup markup = keyboardFactory.getTimeZoneKeyboard(
-                List.of(new ZoneOption("Europe/Moscow", "Москва")), "Europe/Moscow");
-
-        assertThat(markup.getKeyboard().stream().flatMap(List::stream))
-                .extracting(InlineKeyboardButton::getText)
-                .doesNotContain("📍 Определить автоматически");
-        assertThat(markup.getKeyboard().getFirst().getFirst().getWebApp()).isNull();
     }
 
     @Test

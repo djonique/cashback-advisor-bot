@@ -2,6 +2,7 @@ package com.djonique.cashbackadvbot.bot.handler;
 
 import com.djonique.cashbackadvbot.bot.BotSender;
 import com.djonique.cashbackadvbot.bot.CallbackData;
+import com.djonique.cashbackadvbot.bot.keyboard.KeyboardFactory;
 import com.djonique.cashbackadvbot.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -9,6 +10,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -29,7 +31,10 @@ class MenuHandlerTest {
     private CallbackSupport callbackSupport;
 
     @Mock
-    private NavigationHandler navigationHandler;
+    private KeyboardFactory keyboardFactory;
+
+    @Mock
+    private HelpHandler helpHandler;
 
     @Mock
     private DonationHandler donationHandler;
@@ -60,7 +65,8 @@ class MenuHandlerTest {
     void shouldAnswerCallback_whenHandlerThrows() {
         CallbackQuery query = callbackQuery("cb-1", CallbackData.MENU_MAIN);
         when(callbackSupport.resolveUser(query)).thenReturn(null);
-        doThrow(new RuntimeException("boom")).when(navigationHandler).showMainMenu(query, null);
+        doThrow(new RuntimeException("boom")).when(callbackSupport)
+                .editOrSend(eq(query), anyString(), nullable(InlineKeyboardMarkup.class));
 
         menuHandler.handleCallback(query);
 
@@ -71,6 +77,7 @@ class MenuHandlerTest {
     void shouldNotAnswerWithErrorText_whenHandlerSucceeds() {
         CallbackQuery query = callbackQuery("cb-2", CallbackData.MENU_MAIN);
         when(callbackSupport.resolveUser(query)).thenReturn(null);
+        when(callbackSupport.editOrSend(eq(query), anyString(), nullable(InlineKeyboardMarkup.class))).thenReturn(true);
 
         menuHandler.handleCallback(query);
 

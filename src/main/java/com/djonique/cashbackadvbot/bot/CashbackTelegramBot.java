@@ -3,7 +3,6 @@ package com.djonique.cashbackadvbot.bot;
 import com.djonique.cashbackadvbot.bot.handler.CardHandler;
 import com.djonique.cashbackadvbot.bot.handler.DonationHandler;
 import com.djonique.cashbackadvbot.bot.handler.MenuHandler;
-import com.djonique.cashbackadvbot.bot.handler.MiniAppHandler;
 import com.djonique.cashbackadvbot.bot.handler.SetupDialogHandler;
 import com.djonique.cashbackadvbot.bot.state.DialogState;
 import com.djonique.cashbackadvbot.config.BotProperties;
@@ -16,7 +15,6 @@ import com.djonique.cashbackadvbot.service.UserStateService;
 import com.djonique.cashbackadvbot.util.LogUtils;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.api.methods.AnswerPreCheckoutQuery;
@@ -50,22 +48,14 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
     private static final int DONATION_MIN_AMOUNT = 100;
     private static final int DONATION_MAX_AMOUNT = 100_000;
     /*
-     * Полос на чат больше, чем потоков, но заметно меньше прежних 32:
-     * узкое место — лимит Telegram (~30 сообщений/с на бота), а не потоки.
-     * 12 полос по 256 задач покрывают всплески с запасом.
+     * Небольшое число полос сохраняет порядок апдейтов одного чата.
+     * Очередь ограничена, чтобы всплеск сообщений не привёл к OOM.
      */
-    private static final int CHAT_LANES = 12;
-    private static final int CHAT_QUEUE_CAPACITY = 256;
-    /* Платежей мало (единицы в день), поэтому одного потока достаточно. */
-    private static final int PAYMENT_THREADS = 1;
-    /* Минимальный интервал между принятыми текстовыми сообщениями пользователя. */
-    private static final long RATE_LIMIT_MS = 500L;
-    /* Через час запись считается «остывшей» и удаляется из map. */
-    private static final long RATE_LIMIT_ENTRY_TTL_MS = 3_600_000L;
+    private static final int CHAT_LANES = 4;
+    private static final int CHAT_QUEUE_CAPACITY = 64;
 
     private final BotProperties botProperties;
     private final MenuHandler menuHandler;
-    private final MiniAppHandler miniAppHandler;
     private final SetupDialogHandler setupDialogHandler;
     private final CardHandler cardHandler;
     private final DonationHandler donationHandler;
@@ -78,20 +68,12 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
     private final TelegramApiExecutor telegramApiExecutor;
 
     private final ExecutorService[] chatLanes;
-    private final ExecutorService paymentExecutor;
-
-    /*
-     * chatId -> время последнего принятого текстового сообщения (мс).
-     * Защищает chatLanes от переполнения при спаме.
-     */
-    private final ConcurrentHashMap<Long, Long> lastMessageTime = new ConcurrentHashMap<>();
 
     private volatile BotSession botSession;
 
     public CashbackTelegramBot(
             BotProperties botProperties,
             MenuHandler menuHandler,
-            MiniAppHandler miniAppHandler,
             SetupDialogHandler setupDialogHandler,
             CardHandler cardHandler,
             DonationHandler donationHandler,
@@ -105,7 +87,6 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         super(botProperties.getBotToken());
         this.botProperties = botProperties;
         this.menuHandler = menuHandler;
-        this.miniAppHandler = miniAppHandler;
         this.setupDialogHandler = setupDialogHandler;
         this.cardHandler = cardHandler;
         this.donationHandler = donationHandler;
@@ -118,7 +99,7 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         this.telegramApiExecutor = telegramApiExecutor;
         this.messageSender.bind(this);
         /*
-         * Полосы на чат: сохраняют порядок апдейтов одного чата.
+         * Полосы на чат: сохраняют порядок апдейтов одного чата, включая платежи.
          * Очередь ограничена, чтобы всплеск сообщений не привёл к OOM.
          * При переполнении задачу отбрасываем: блокировать общий поток
          * получения апдейтов нельзя — это остановит обработку всех чатов.
@@ -134,21 +115,6 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
                         (task, executor) -> log.warn(
                                 "Очередь чата переполнена, update отброшен: lane={}", i)))
                 .toArray(ExecutorService[]::new);
-
-        /*
-         * Платежи идут мимо чат-полос: при массовых нажатиях кнопок их
-         * очереди могут быть переполнены, а successful_payment терять нельзя.
-         * Очередь не ограничена, поэтому платёж всегда дождётся обработки;
-         * CallerRunsPolicy — страховка от молчаливого отбрасывания задачи.
-         */
-        this.paymentExecutor = new ThreadPoolExecutor(
-                PAYMENT_THREADS,
-                PAYMENT_THREADS,
-                0L,
-                TimeUnit.MILLISECONDS,
-                new LinkedBlockingQueue<>(),
-                Thread.ofPlatform().name("bot-payment-", 0).daemon().factory(),
-                new ThreadPoolExecutor.CallerRunsPolicy());
     }
 
     public void bindSession(BotSession session) {
@@ -169,7 +135,6 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         for (ExecutorService lane : chatLanes) {
             lane.shutdownNow();
         }
-        paymentExecutor.shutdownNow();
     }
 
     @Override
@@ -192,60 +157,35 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
     }
 
     private void dispatch(Update update) {
-        /*
-         * Платежи обрабатываются отдельным исполнителем: при массовых
-         * нажатиях кнопок chatLanes переполняются, и successful_payment
-         * не должен потеряться в их очереди.
-         */
-        if (isPaymentUpdate(update)) {
-            paymentExecutor.execute(() -> process(update));
-            return;
-        }
         if (rejectNonPrivateChat(update)) {
             return;
         }
-        Long chatId = extractChatId(update);
+        Long chatId = routingChatId(update);
         if (chatId == null) {
+            log.warn("Не удалось определить чат для update id={}", update.getUpdateId());
             return;
         }
+        // Все update чата, включая платежи, идут в одну полосу: порядок сохраняется.
         int lane = Math.floorMod(chatId.hashCode(), chatLanes.length);
         chatLanes[lane].execute(() -> process(update));
     }
 
-    private boolean isPaymentUpdate(Update update) {
-        return update.hasPreCheckoutQuery()
-                || (update.hasMessage() && update.getMessage().hasSuccessfulPayment());
-    }
-
     /*
-     * Атомарно проверяет и обновляет время последнего принятого update.
-     * При отказе окно не сдвигается: иначе спамер, продолжая слать,
-     * навсегда оставался бы в блокировке без шанса пройти после паузы.
+     * PreCheckoutQuery не содержит Message, поэтому chatId берём из пользователя:
+     * в приватном чате это тот же идентификатор.
      */
-    private boolean isRateLimited(Long chatId) {
-        long now = System.currentTimeMillis();
-        boolean[] accepted = new boolean[1];
-        lastMessageTime.compute(chatId, (id, lastAccepted) -> {
-            long elapsed = lastAccepted == null ? Long.MAX_VALUE : now - lastAccepted;
-            // Отрицательная разница — часы прыгнули назад; не блокируем пользователя.
-            if (elapsed >= 0 && elapsed < RATE_LIMIT_MS) {
-                accepted[0] = false;
-                return lastAccepted;
-            }
-            accepted[0] = true;
-            return now;
-        });
-        return !accepted[0];
-    }
-
-    /*
-     * Чистка «остывших» записей, чтобы map не рос бесконечно вместе
-     * с числом пользователей, когда-либо писавших боту.
-     */
-    @Scheduled(fixedDelay = 600_000)
-    void evictStaleRateLimits() {
-        long threshold = System.currentTimeMillis() - RATE_LIMIT_ENTRY_TTL_MS;
-        lastMessageTime.entrySet().removeIf(entry -> entry.getValue() < threshold);
+    private Long routingChatId(Update update) {
+        Long chatId = extractChatId(update);
+        if (chatId != null) {
+            return chatId;
+        }
+        if (update.hasPreCheckoutQuery() && update.getPreCheckoutQuery().getFrom() != null) {
+            return update.getPreCheckoutQuery().getFrom().getId();
+        }
+        if (update.hasCallbackQuery() && update.getCallbackQuery().getFrom() != null) {
+            return update.getCallbackQuery().getFrom().getId();
+        }
+        return null;
     }
 
     private void handlePreCheckout(PreCheckoutQuery query) {
@@ -288,8 +228,6 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
                 handlePreCheckout(update.getPreCheckoutQuery());
             } else if (update.hasMessage() && update.getMessage().hasSuccessfulPayment()) {
                 handleSuccessfulPayment(update.getMessage());
-            } else if (update.hasMessage() && update.getMessage().getWebAppData() != null) {
-                miniAppHandler.handleWebAppData(update.getMessage());
             } else if (update.hasMessage() && update.getMessage().hasText()) {
                 handleTextMessage(update.getMessage());
             } else if (update.hasCallbackQuery()) {
@@ -387,16 +325,10 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         String text = message.getText().trim();
         String command = resolveCommand(text);
         if (command != null) {
-            if (rejectIfRateLimited(message)) {
-                return;
-            }
             menuHandler.handleCommand(command, message.getChatId(), username(message));
             return;
         }
         if (text.startsWith("/")) {
-            if (rejectIfRateLimited(message)) {
-                return;
-            }
             messageSender.send(message.getChatId(), UNKNOWN_COMMAND_TEXT, null);
             return;
         }
@@ -404,20 +336,9 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         UserRef user = userService.findOrCreate(message.getChatId(), username(message));
         DialogState state = userStateService.getState(user.id());
 
-        /*
-         * Ввод данных в мастер настройки и донат — это быстрые последовательные
-         * сообщения. Антиспам к ним не применяется, иначе пользователь не сможет
-         * быстро заполнить форму.
-         */
-        if (!isDataEntryState(state) && rejectIfRateLimited(message)) {
-            return;
-        }
-
         if (state == DialogState.ENTERING_DONATION_AMOUNT) {
             handleDonationAmountInput(user, message.getChatId(), text);
-        } else if (state == DialogState.CARD_INPUT_MCC
-                || state == DialogState.CARD_INPUT_CATEGORY
-                || state == DialogState.CARD_INPUT_STORE
+        } else if (state == DialogState.AWAITING_CARD_QUERY
                 || state == DialogState.IDLE) {
             cardHandler.handleInput(user, text, state);
         } else if (state == DialogState.ENTERING_PERCENT) {
@@ -425,28 +346,6 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         } else {
             messageSender.send(message.getChatId(), UNKNOWN_TEXT, null);
         }
-    }
-
-    /*
-     * Состояния, в которых пользователь вводит данные вручную. Лимитер
-     * не должен отбрасывать такие сообщения: иначе форма заполняется
-     * только с паузой в 500 мс между полями.
-     */
-    private boolean isDataEntryState(DialogState state) {
-        return switch (state) {
-            case ENTERING_PERCENT, ENTERING_DONATION_AMOUNT,
-                 CARD_INPUT_MCC, CARD_INPUT_STORE, CARD_INPUT_CATEGORY -> true;
-            default -> false;
-        };
-    }
-
-    private boolean rejectIfRateLimited(Message message) {
-        if (!isRateLimited(message.getChatId())) {
-            return false;
-        }
-        log.warn("Слишком частая отправка сообщений от пользователя: chatId={}, updateId={}",
-                LogUtils.maskChatId(message.getChatId()), message.getMessageId());
-        return true;
     }
 
     private void handleDonationAmountInput(UserRef user, Long chatId, String text) {
@@ -521,10 +420,10 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
 
         return switch (command) {
             case "/start" -> "start";
-            case "/menu", BotButtons.MAIN_MENU -> "menu";
-            case "/settings", BotButtons.SETUP -> "settings";
-            case "/help", BotButtons.HELP -> "help";
-            case "/donate", BotButtons.SUPPORT -> "donate";
+            case "/menu" -> "menu";
+            case "/settings" -> "settings";
+            case "/help" -> "help";
+            case "/donate" -> "donate";
             case "/share" -> "share";
             default -> null;
         };

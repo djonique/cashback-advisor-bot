@@ -46,26 +46,24 @@ public class CardSearchHandler {
     }
 
     public void handleCardByStore(CallbackQuery callbackQuery, UserRef user) {
-        openInput(callbackQuery, user, DialogState.CARD_INPUT_STORE, ENTER_STORE_TEXT);
+        openInput(callbackQuery, user, ENTER_STORE_TEXT);
     }
 
     public void handleCardByCategory(CallbackQuery callbackQuery, UserRef user) {
-        openInput(callbackQuery, user, DialogState.CARD_INPUT_CATEGORY, ENTER_CATEGORY_TEXT);
+        openInput(callbackQuery, user, ENTER_CATEGORY_TEXT);
     }
 
     public void handleCardByMcc(CallbackQuery callbackQuery, UserRef user) {
-        openInput(callbackQuery, user, DialogState.CARD_INPUT_MCC, ENTER_MCC_TEXT);
+        openInput(callbackQuery, user, ENTER_MCC_TEXT);
     }
 
-    private void openInput(CallbackQuery callbackQuery, UserRef user, DialogState state, String text) {
+    private void openInput(CallbackQuery callbackQuery, UserRef user, String text) {
         if (callbackSupport.ensureState(user, callbackQuery,
                 DialogState.IDLE,
-                DialogState.CARD_INPUT_STORE,
-                DialogState.CARD_INPUT_CATEGORY,
-                DialogState.CARD_INPUT_MCC)) {
+                DialogState.AWAITING_CARD_QUERY)) {
             return;
         }
-        userStateService.setState(user.id(), state, null);
+        userStateService.setState(user.id(), DialogState.AWAITING_CARD_QUERY, null);
         if (!callbackSupport.editOrSend(callbackQuery, text,
                 keyboardFactory.getBackToCardMenuKeyboard())) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.MENU_UPDATE_FAILED);

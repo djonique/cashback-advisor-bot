@@ -5,10 +5,6 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard;
 
 public interface BotSender {
 
-    /*
-     * ReplyKeyboard, а не InlineKeyboardMarkup: Mini App можно запустить
-     * только кнопкой reply-клавиатуры, иначе Telegram не доставит web_app_data.
-     */
     boolean send(Long chatId, String text, ReplyKeyboard keyboard);
 
     /*

@@ -1,8 +1,10 @@
 package com.djonique.cashbackadvbot.bot.handler;
 
+import com.djonique.cashbackadvbot.bot.BotButtons;
 import com.djonique.cashbackadvbot.bot.BotMessages;
 import com.djonique.cashbackadvbot.bot.BotSender;
 import com.djonique.cashbackadvbot.bot.CallbackData;
+import com.djonique.cashbackadvbot.bot.keyboard.KeyboardFactory;
 import com.djonique.cashbackadvbot.dto.UserRef;
 import com.djonique.cashbackadvbot.service.UserService;
 import com.djonique.cashbackadvbot.util.LogUtils;
@@ -26,11 +28,25 @@ public class MenuHandler {
 
     private static final String INVALID_CALLBACK_TEXT = "Некорректный запрос";
     private static final String CALLBACK_ERROR_TEXT = "Произошла ошибка, попробуйте позже";
+    private static final String START_TEXT = """
+            👋 Привет! Я помогу выбрать самую выгодную карту для ваших покупок.
+            
+            Чтобы я смог дать точный совет, давайте настроим ваш профиль:
+            
+            1. Нажмите «⚙️ Настроить кешбэк» и выберите категории, по которым вам начисляют кешбэк в этом месяце, указав проценты.
+            
+            2. Просто отправьте мне название магазина, категорию или МСС-код, и я скажу, какой картой выгоднее оплатить.
+            """;
+    private static final String MENU_TEXT =
+            "Отправьте сообщение с названием магазина, категорию кешбэка или МСС-код";
+    private static final String SHARE_TEXT =
+            "🤝 Поделитесь ботом с друзьями! Пусть они тоже выбирают карты с умом:";
 
     private final UserService userService;
     private final BotSender botSender;
     private final CallbackSupport callbackSupport;
-    private final NavigationHandler navigationHandler;
+    private final KeyboardFactory keyboardFactory;
+    private final HelpHandler helpHandler;
     private final DonationHandler donationHandler;
     private final NewCardHandler newCardHandler;
     private final MySelectionsHandler mySelectionsHandler;
@@ -42,12 +58,12 @@ public class MenuHandler {
         UserRef user = userService.findOrCreate(chatId, username);
         donationHandler.clearStateAndDeletePrompt(user, chatId);
         switch (command) {
-            case "start" -> navigationHandler.sendStart(chatId, user);
-            case "menu" -> navigationHandler.sendMenu(chatId, user);
+            case "start" -> sendStart(chatId, user);
+            case "menu" -> sendMenu(chatId, user);
             case "settings" -> setupHandler.openBankSelection(user, chatId);
-            case "help" -> navigationHandler.sendHelp(chatId);
+            case "help" -> helpHandler.sendHelp(chatId);
             case "donate" -> donationHandler.sendMenu(chatId);
-            case "share" -> navigationHandler.sendShare(chatId);
+            case "share" -> sendShare(chatId);
             default -> log.warn("Неизвестная команда: {}", command);
         }
     }
@@ -85,7 +101,7 @@ public class MenuHandler {
         }
 
         switch (data) {
-            case CallbackData.MENU_MAIN -> navigationHandler.showMainMenu(callbackQuery, user);
+            case CallbackData.MENU_MAIN -> showMainMenu(callbackQuery, user);
             case CallbackData.MENU_CHOOSE -> cardSearchHandler.handleChoose(callbackQuery, user);
             case CallbackData.CARD_MENU -> cardSearchHandler.handleMenu(callbackQuery, user);
             case CallbackData.CARD_BY_CATEGORY -> cardSearchHandler.handleCardByCategory(callbackQuery, user);
@@ -96,7 +112,6 @@ public class MenuHandler {
             case CallbackData.SETUP_DONE -> setupHandler.handleDone(callbackQuery, user);
             case CallbackData.NOTIFY_TOGGLE -> settingsHandler.toggleNotifications(callbackQuery, user);
             case CallbackData.ZONE_MENU -> settingsHandler.showTimeZones(callbackQuery, user);
-            case CallbackData.ZONE_AUTO -> settingsHandler.showMiniAppButton(callbackQuery, user);
             case CallbackData.MENU_NEW_CARD -> newCardHandler.showMenu(callbackQuery);
             case CallbackData.MENU_SUPPORT -> donationHandler.showMenu(callbackQuery);
             case CallbackData.DONATE_STARS -> donationHandler.showStarsMenu(callbackQuery);
@@ -104,19 +119,41 @@ public class MenuHandler {
                  CallbackData.SUPPORT_299,
                  CallbackData.SUPPORT_500 -> donationHandler.handleFixedDonation(callbackQuery, data);
             case CallbackData.SUPPORT_CUSTOM -> donationHandler.handleCustomDonation(callbackQuery, user);
-            case CallbackData.MENU_HELP -> navigationHandler.showHelpMenu(callbackQuery);
+            case CallbackData.MENU_HELP -> helpHandler.handleMenu(callbackQuery);
             case CallbackData.HELP_GENERAL, CallbackData.HELP_SETUP, CallbackData.HELP_STORE,
                  CallbackData.HELP_CATEGORY, CallbackData.HELP_MCC ->
-                    navigationHandler.showHelpSection(callbackQuery, data);
+                    helpHandler.handleHelp(callbackQuery, data);
             default -> handlePrefixedCallback(data, callbackQuery, user);
         }
+    }
+
+    private void sendStart(Long chatId, UserRef user) {
+        log.info("Обработан /start: userId={}", user.id());
+        botSender.send(chatId, START_TEXT, keyboardFactory.getMainMenuKeyboard(user));
+    }
+
+    private void sendMenu(Long chatId, UserRef user) {
+        log.info("Обработан /menu: userId={}", user.id());
+        botSender.send(chatId, MENU_TEXT, keyboardFactory.getMainMenuKeyboard(user));
+    }
+
+    private void sendShare(Long chatId) {
+        botSender.send(chatId, SHARE_TEXT, keyboardFactory.getShareKeyboard());
+    }
+
+    private void showMainMenu(CallbackQuery callbackQuery, UserRef user) {
+        if (!callbackSupport.editOrSend(callbackQuery, MENU_TEXT,
+                keyboardFactory.getMainMenuKeyboard(user))) {
+            botSender.answerCallback(callbackQuery.getId(), BotMessages.MENU_UPDATE_FAILED);
+            return;
+        }
+        botSender.answerCallback(callbackQuery.getId(), null);
     }
 
     private boolean isSetupCallback(String data) {
         return data.equals(CallbackData.SETUP_DONE)
                 || data.equals(CallbackData.NOTIFY_TOGGLE)
                 || data.equals(CallbackData.ZONE_MENU)
-                || data.equals(CallbackData.ZONE_AUTO)
                 || data.startsWith(CallbackData.ZONE_SET_PREFIX)
                 || data.startsWith(CallbackData.SETUP_BANK_PREFIX)
                 || data.startsWith(CallbackData.SETUP_TOGGLE_PREFIX);

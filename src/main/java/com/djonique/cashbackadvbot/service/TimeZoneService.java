@@ -37,8 +37,7 @@ public class TimeZoneService {
     /*
      * Зоны РФ: с 2014 года перехода на летнее время нет, поэтому смещения
      * фиксированы. Список нужен только для кнопок выбора — в БД можно хранить
-     * любую корректную IANA-зону (например, если появится Mini App
-     * с автоопределением зоны с телефона).
+     * любую корректную IANA-зону.
      */
     private static final List<ZoneOption> OPTIONS = List.of(
             new ZoneOption("Europe/Kaliningrad", "Калининград"),
@@ -74,18 +73,7 @@ public class TimeZoneService {
     /*
      * Подпись для кнопки: город из справочника, а для зоны вне справочника —
      * сам IANA-идентификатор. Мусор в колонке не должен ронять интерфейс.
-     */
-    @Transactional(readOnly = true)
-    public String zoneLabel(Long userId) {
-        return appUserRepository.findById(userId)
-                .map(AppUser::getTimezone)
-                .map(this::zoneLabel)
-                .orElseGet(() -> CITY_BY_ZONE.get(FALLBACK_ZONE_ID));
-    }
-
-    /*
-     * Та же подпись, но по уже известной зоне: экран мастера получает её
-     * из UserRef и не делает лишний SELECT в app_user.
+     * Зона приходит из UserRef, поэтому лишний SELECT в app_user не нужен.
      */
     public String zoneLabel(String iana) {
         return isValid(iana)

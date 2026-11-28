@@ -46,9 +46,6 @@ app:
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN}
     bot-username: ${TELEGRAM_BOT_USERNAME:CashbackAdvBot}
-    # HTTPS-адрес страницы Mini App для автоопределения часового пояса.
-    # Пусто — кнопка скрыта, пользователь выбирает город вручную.
-    mini-app-url: ${MINI_APP_URL:}
     payments:
       provider-token: ${TELEGRAM_PAYMENTS_TOKEN}
     # Отключите в тестах, чтобы не регистрировать бота в TelegramBotsApi.

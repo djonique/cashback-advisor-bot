@@ -108,7 +108,7 @@ class RepositoryQueryIntegrationTest {
 
         assertThat(state.getVersion()).isZero();
 
-        state.setState(DialogState.CARD_INPUT_MCC.name());
+        state.setState(DialogState.AWAITING_CARD_QUERY.name());
         entityManager.flush();
 
         assertThat(state.getVersion()).isEqualTo(1L);
