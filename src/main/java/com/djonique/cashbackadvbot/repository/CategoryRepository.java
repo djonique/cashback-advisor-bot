@@ -1,9 +1,9 @@
 package com.djonique.cashbackadvbot.repository;
 
 import com.djonique.cashbackadvbot.domain.Category;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -12,14 +12,11 @@ import java.util.List;
 public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     /*
-     * Точное совпадение без учёта регистра: с названием категории целиком
-     * или с одним из её алиасов целиком.
+     * Категории вместе с алиасами для прогрева кэша поиска по названию.
+     * Справочник меняется только миграцией, поэтому в БД за ним ходим
+     * один раз при старте.
      */
-    @Query("""
-            SELECT DISTINCT c FROM Category c
-            LEFT JOIN c.aliases a
-            WHERE LOWER(c.name) = LOWER(:text)
-               OR LOWER(a.alias) = LOWER(:text)
-            """)
-    List<Category> findByNameOrAlias(@Param("text") String text);
+    @EntityGraph(attributePaths = {"aliases"})
+    @Query("SELECT DISTINCT c FROM Category c")
+    List<Category> findAllWithAliases();
 }

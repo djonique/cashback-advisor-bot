@@ -13,26 +13,28 @@ import java.util.List;
 /*
  * Fallback-обработка платежей, которые не удалось разобрать сразу.
  * processPayment идемпотентен, поэтому повторный вызов безопасен.
+ *
+ * Отдельного учёта попыток нет: платёж без processed_at просто попадает
+ * в следующую выборку. При ~10 донатах в день этого достаточно, а одна
+ * «отравленная» запись не блокирует остальные — батч 200 это ~20 дней донатов.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class PaymentInboxProcessor {
 
-    private static final int BATCH_SIZE = 200;
-
     private final PaymentInboxService paymentInboxService;
     private final PaymentService paymentService;
     private final PaymentNotifier paymentNotifier;
 
-    @Scheduled(fixedDelay = 60_000)
+    @Scheduled(fixedDelay = 300_000)
     public void processPending() {
-        List<PaymentInbox> pending = paymentInboxService.findUnprocessed(BATCH_SIZE);
+        List<PaymentInbox> pending = paymentInboxService.findPending();
         if (pending.isEmpty()) {
             return;
         }
 
-        log.info("Inbox: необработанных платежей: {}", pending.size());
+        log.info("Inbox: платежей к обработке: {}", pending.size());
         for (PaymentInbox inbox : pending) {
             processOne(inbox);
         }
@@ -43,8 +45,8 @@ public class PaymentInboxProcessor {
         try {
             registered = paymentService.processPayment(inbox);
         } catch (RuntimeException e) {
-            // processed_at не ставим: джоба повторит попытку через минуту.
-            log.error("Inbox: не удалось обработать платёж id={}, chargeId={}: {}",
+            // processed_at не ставим: следующий проход повторит обработку.
+            log.error("Inbox: платёж не учтён, повторю позже: id={}, chargeId={}: {}",
                     inbox.getId(), inbox.getTelegramChargeId(), LogUtils.sanitize(e));
             return;
         }
@@ -57,14 +59,27 @@ public class PaymentInboxProcessor {
                     inbox.getId(), inbox.getTelegramChargeId(), LogUtils.sanitize(e));
         }
 
-        // false — платёж уже был записан раньше (повторная доставка или
-        // параллельный обработчик). Благодарность второй раз не отправляем.
+        // false — платёж уже был записан раньше (повторная доставка).
         if (registered) {
-            paymentNotifier.sendThanks(inbox.getTelegramChatId(),
-                    inbox.getCurrency(), inbox.getTelegramChargeId());
+            sendThanksQuietly(inbox);
         }
 
         log.info("Inbox: платёж обработан: id={}, chargeId={}, registered={}",
                 inbox.getId(), inbox.getTelegramChargeId(), registered);
+    }
+
+    /*
+     * Платёж уже учтён, поэтому сбой Telegram не должен прерывать разбор
+     * остальной пачки: пользователь увидит благодарность при следующем
+     * обращении, а деньги в любом случае записаны.
+     */
+    private void sendThanksQuietly(PaymentInbox inbox) {
+        try {
+            paymentNotifier.sendThanks(inbox.getTelegramChatId(),
+                    inbox.getCurrency(), inbox.getTelegramChargeId());
+        } catch (RuntimeException e) {
+            log.error("Inbox: не удалось отправить благодарность: id={}, chargeId={}: {}",
+                    inbox.getId(), inbox.getTelegramChargeId(), LogUtils.sanitize(e));
+        }
     }
 }

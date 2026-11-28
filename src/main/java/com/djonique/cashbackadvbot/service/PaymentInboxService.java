@@ -40,16 +40,16 @@ public class PaymentInboxService {
         return inbox;
     }
 
+    @Transactional(readOnly = true)
+    public List<PaymentInbox> findPending() {
+        return paymentInboxRepository.findTop200ByProcessedAtIsNullOrderByReceivedAtAsc();
+    }
+
     @Transactional
     public void markProcessed(Long inboxId) {
         int updated = paymentInboxRepository.markProcessed(inboxId);
         if (updated == 0) {
             log.debug("Платёж inbox уже обработан: id={}", inboxId);
         }
-    }
-
-    @Transactional(readOnly = true)
-    public List<PaymentInbox> findUnprocessed(int batchSize) {
-        return paymentInboxRepository.findUnprocessed(batchSize);
     }
 }

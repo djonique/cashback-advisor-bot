@@ -30,8 +30,7 @@ public class CardSearchHandler {
     private final KeyboardFactory keyboardFactory;
     private final BotSender botSender;
 
-    public void handleChoose(CallbackQuery callbackQuery) {
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
+    public void handleChoose(CallbackQuery callbackQuery, UserRef user) {
         if (callbackSupport.ensureState(user, callbackQuery, DialogState.IDLE)) {
             return;
         }
@@ -39,8 +38,7 @@ public class CardSearchHandler {
         showSearchMenu(callbackQuery);
     }
 
-    public void handleMenu(CallbackQuery callbackQuery) {
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
+    public void handleMenu(CallbackQuery callbackQuery, UserRef user) {
         if (user == null) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);
             return;
@@ -49,20 +47,19 @@ public class CardSearchHandler {
         showSearchMenu(callbackQuery);
     }
 
-    public void handleCardByStore(CallbackQuery callbackQuery) {
-        openInput(callbackQuery, DialogState.CARD_INPUT_STORE, ENTER_STORE_TEXT);
+    public void handleCardByStore(CallbackQuery callbackQuery, UserRef user) {
+        openInput(callbackQuery, user, DialogState.CARD_INPUT_STORE, ENTER_STORE_TEXT);
     }
 
-    public void handleCardByCategory(CallbackQuery callbackQuery) {
-        openInput(callbackQuery, DialogState.CARD_INPUT_CATEGORY, ENTER_CATEGORY_TEXT);
+    public void handleCardByCategory(CallbackQuery callbackQuery, UserRef user) {
+        openInput(callbackQuery, user, DialogState.CARD_INPUT_CATEGORY, ENTER_CATEGORY_TEXT);
     }
 
-    public void handleCardByMcc(CallbackQuery callbackQuery) {
-        openInput(callbackQuery, DialogState.CARD_INPUT_MCC, ENTER_MCC_TEXT);
+    public void handleCardByMcc(CallbackQuery callbackQuery, UserRef user) {
+        openInput(callbackQuery, user, DialogState.CARD_INPUT_MCC, ENTER_MCC_TEXT);
     }
 
-    private void openInput(CallbackQuery callbackQuery, DialogState state, String text) {
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
+    private void openInput(CallbackQuery callbackQuery, UserRef user, DialogState state, String text) {
         if (callbackSupport.ensureState(user, callbackQuery,
                 DialogState.IDLE,
                 DialogState.CARD_INPUT_STORE,

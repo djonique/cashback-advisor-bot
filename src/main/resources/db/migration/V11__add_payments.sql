@@ -41,7 +41,6 @@ CREATE TABLE payment_invoice (
 );
 
 CREATE INDEX idx_payment_invoice_chat_id ON payment_invoice (telegram_chat_id);
-CREATE INDEX idx_payment_invoice_status ON payment_invoice (status);
 
 COMMENT ON TABLE  payment_invoice            IS 'Счета, выставленные ботом (для проверки PreCheckoutQuery)';
 COMMENT ON COLUMN payment_invoice.payload    IS 'Значение invoice_payload из SendInvoice';

@@ -6,9 +6,9 @@ import com.djonique.cashbackadvbot.domain.Category;
 import com.djonique.cashbackadvbot.domain.UserBankSelection;
 import com.djonique.cashbackadvbot.dto.SelectionInput;
 import com.djonique.cashbackadvbot.exception.ValidationException;
-import com.djonique.cashbackadvbot.repository.BankCategoryRepository;
 import com.djonique.cashbackadvbot.repository.UserBankSelectionRepository;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -32,13 +32,23 @@ class SelectionServiceTest {
     private UserBankSelectionRepository userBankSelectionRepository;
 
     @Mock
-    private BankCategoryRepository bankCategoryRepository;
+    private BankCatalogService bankCatalogService;
 
     @Mock
     private EntityManager entityManager;
 
+    @Mock
+    private TimeZoneService timeZoneService;
+
     @InjectMocks
     private SelectionService selectionService;
+
+    @BeforeEach
+    void setUp() {
+        // Месяц считается в зоне пользователя — в тестах фиксируем его,
+        // чтобы проверки не зависели от реальной даты запуска.
+        lenient().when(timeZoneService.currentMonth(anyLong())).thenReturn("2026-11");
+    }
 
     @Test
     void shouldDeleteSelection_whenItemsAreEmpty() {
@@ -59,7 +69,7 @@ class SelectionServiceTest {
 
     @Test
     void shouldRejectSelection_whenCategoryDoesNotBelongToBank() {
-        when(bankCategoryRepository.findCategoryIdsByBankId(2L)).thenReturn(Set.of(3L));
+        when(bankCatalogService.categoryIdsOfBank(2L)).thenReturn(Set.of(3L));
 
         assertThatThrownBy(() -> selectionService.replaceSelection(
                 1L, 2L, List.of(new SelectionInput(4L, new BigDecimal("5")))))
@@ -70,7 +80,7 @@ class SelectionServiceTest {
 
     @Test
     void shouldReplaceSelection_whenInputIsValid() {
-        when(bankCategoryRepository.findCategoryIdsByBankId(2L)).thenReturn(Set.of(3L));
+        when(bankCatalogService.categoryIdsOfBank(2L)).thenReturn(Set.of(3L));
 
         AppUser user = new AppUser();
         user.setId(1L);
@@ -97,7 +107,7 @@ class SelectionServiceTest {
                     assertThat(selection.getUser()).isSameAs(user);
                     assertThat(selection.getBank()).isSameAs(bank);
                     assertThat(selection.getCategory()).isSameAs(category);
-                    assertThat(selection.getYearMonth()).matches("\\d{4}-\\d{2}");
+                    assertThat(selection.getYearMonth()).isEqualTo("2026-11");
                     assertThat(selection.getCashbackPercent()).isEqualByComparingTo("5");
                 });
     }

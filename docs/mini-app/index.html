@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Часовой пояс — Cashback Advisor</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg: #ffffff;
+            --card: #f4f4f5;
+            --text: #111111;
+            --hint: #707579;
+            --accent: #3390ec;
+            --accent-text: #ffffff;
+            --danger: #d9534f;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            min-height: 100%;
+        }
+
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px 16px;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-size: 16px;
+            line-height: 1.45;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        main {
+            width: 100%;
+            max-width: 420px;
+            text-align: center;
+        }
+
+        .icon {
+            font-size: 44px;
+            line-height: 1;
+            margin-bottom: 12px;
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: 22px;
+            font-weight: 600;
+        }
+
+        .hint {
+            margin: 0 0 20px;
+            color: var(--hint);
+            font-size: 14px;
+        }
+
+        .zone {
+            padding: 18px 16px;
+            border-radius: 14px;
+            background: var(--card);
+            font-size: 20px;
+            font-weight: 600;
+            word-break: break-word;
+        }
+
+        .local {
+            margin: 8px 0 24px;
+            color: var(--hint);
+            font-size: 14px;
+            min-height: 20px;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px 16px;
+            border: 0;
+            border-radius: 12px;
+            background: var(--accent);
+            color: var(--accent-text);
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
+
+        .error {
+            margin: 16px 0 0;
+            color: var(--danger);
+            font-size: 14px;
+        }
+
+        .note {
+            margin: 24px 0 0;
+            color: var(--hint);
+            font-size: 13px;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+<main>
+    <div class="icon">🌍</div>
+    <h1>Часовой пояс</h1>
+    <p class="hint">Определяем по настройкам телефона. Вводить ничего не нужно.</p>
+
+    <div class="zone" id="zone">Определяем…</div>
+    <p class="local" id="local"></p>
+
+    <button id="send" type="button" disabled>Сохранить в боте</button>
+    <p class="error" id="error" hidden></p>
+
+    <p class="note">
+        Если пояс определился неверно, закройте это окно и выберите город
+        кнопкой в чате.
+    </p>
+</main>
+
+<script>
+    (function () {
+        const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+        const zoneEl = document.getElementById('zone');
+        const localEl = document.getElementById('local');
+        const sendBtn = document.getElementById('send');
+        const errorEl = document.getElementById('error');
+
+        let zone = null;
+
+        function applyTheme() {
+            if (!tg || !tg.themeParams) {
+                return;
+            }
+            const params = tg.themeParams;
+            const root = document.documentElement.style;
+            const map = {
+                bg_color: '--bg',
+                secondary_bg_color: '--card',
+                text_color: '--text',
+                hint_color: '--hint',
+                button_color: '--accent',
+                button_text_color: '--accent-text',
+                destructive_text_color: '--danger'
+            };
+            Object.keys(map).forEach(function (key) {
+                if (params[key]) {
+                    root.setProperty(map[key], params[key]);
+                }
+            });
+            if (tg.colorScheme === 'dark' && !params.secondary_bg_color) {
+                root.setProperty('--card', '#1c1c1e');
+            }
+        }
+
+        function showError(text) {
+            errorEl.textContent = text;
+            errorEl.hidden = false;
+            sendBtn.disabled = true;
+        }
+
+        function renderLocalTime() {
+            if (!zone) {
+                return;
+            }
+            try {
+                localEl.textContent = 'Сейчас там ' + new Intl.DateTimeFormat('ru-RU', {
+                    timeZone: zone,
+                    dateStyle: 'long',
+                    timeStyle: 'short'
+                }).format(new Date());
+            } catch (e) {
+                localEl.textContent = '';
+            }
+        }
+
+        function detectZone() {
+            try {
+                zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            } catch (e) {
+                zone = null;
+            }
+            if (!zone) {
+                zoneEl.textContent = 'Не удалось определить';
+                showError('Браузер не сообщил часовой пояс. Выберите город в чате.');
+                return;
+            }
+            zoneEl.textContent = zone;
+            renderLocalTime();
+            sendBtn.disabled = false;
+        }
+
+        function send() {
+            if (!tg || typeof tg.sendData !== 'function') {
+                showError('Откройте эту страницу кнопкой «Определить автоматически» в боте.');
+                return;
+            }
+            if (!zone) {
+                return;
+            }
+            try {
+                tg.sendData('tz:' + zone);
+                tg.close();
+            } catch (e) {
+                showError('Не удалось отправить данные. Вернитесь в чат и попробуйте ещё раз.');
+            }
+        }
+
+        if (tg) {
+            tg.ready();
+            tg.expand();
+            applyTheme();
+            tg.onEvent('themeChanged', applyTheme);
+        }
+
+        sendBtn.addEventListener('click', send);
+        detectZone();
+        setInterval(renderLocalTime, 30000);
+
+        // Вне Telegram данных некуда отправить: честно предупреждаем сразу.
+        if (!tg || !tg.initData) {
+            showError('Откройте эту страницу кнопкой «Определить автоматически» в боте.');
+        }
+    })();
+</script>
+</body>
+</html>

@@ -19,8 +19,8 @@ CREATE TABLE payment_inbox (
     CONSTRAINT ux_payment_inbox_charge UNIQUE (telegram_charge_id)
 );
 
--- Частичный индекс: fallback-джоба выбирает только необработанные записи.
-CREATE INDEX idx_payment_inbox_unprocessed
+-- Выборка джобы: только необработанные, в порядке поступления.
+CREATE INDEX idx_payment_inbox_pending
     ON payment_inbox (received_at)
     WHERE processed_at IS NULL;
 

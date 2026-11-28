@@ -9,7 +9,7 @@ import java.util.Optional;
 public enum FixedDonation {
 
     DEPOSIT(100, "💵 На додеп (100 ₽)", CallbackData.SUPPORT_100),
-    SERVER(250, "🖥 На сервер (250 ₽)", CallbackData.SUPPORT_250),
+    SERVER(299, "🖥 На сервер (299 ₽)", CallbackData.SUPPORT_299),
     CATS(500, "😻 На котят (500 ₽)", CallbackData.SUPPORT_500);
 
     private final int amountRub;

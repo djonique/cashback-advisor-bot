@@ -6,6 +6,15 @@ public interface BotSender {
 
     boolean send(Long chatId, String text, InlineKeyboardMarkup keyboard);
 
+    /*
+     * Вариант send для рассылки: позволяет отличить блокировку бота (403)
+     * от временной ошибки. Реализация по умолчанию подходит любым
+     * декораторам, которым код ошибки не нужен.
+     */
+    default SendOutcome sendOutcome(Long chatId, String text, InlineKeyboardMarkup keyboard) {
+        return send(chatId, text, keyboard) ? SendOutcome.SENT : SendOutcome.FAILED;
+    }
+
     Integer sendWithMessageId(Long chatId, String text, InlineKeyboardMarkup keyboard);
 
     void deleteMessage(Long chatId, Integer messageId);

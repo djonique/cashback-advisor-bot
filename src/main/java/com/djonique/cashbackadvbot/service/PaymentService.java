@@ -10,7 +10,6 @@ import com.djonique.cashbackadvbot.repository.PaymentRepository;
 import com.djonique.cashbackadvbot.util.LogUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.telegram.telegrambots.meta.api.methods.invoices.SendInvoice;
@@ -18,9 +17,11 @@ import org.telegram.telegrambots.meta.api.objects.payments.LabeledPrice;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -28,12 +29,12 @@ import java.util.UUID;
 @Slf4j
 public class PaymentService {
 
-    private static final String DESCRIPTION = "Поддержка проекта «Кешбэк Помощник»";
+    private static final String DESCRIPTION = "Поддержка проекта «Кешбэк Советник»";
     private static final String FIAT_CURRENCY = "RUB";
     private static final String STARS_CURRENCY = "XTR";
     private static final String STARS_PROVIDER_TOKEN = "xtr";
     private static final String STARS_PRICE_LABEL = "Донат";
-    // Неоплаченный счёт живёт сутки, затем джоба помечает его EXPIRED.
+    // Неоплаченный счёт живёт сутки: TTL проверяется в validatePreCheckout.
     private static final Duration INVOICE_TTL = Duration.ofHours(24);
 
     private final PaymentProperties paymentProperties;
@@ -41,6 +42,7 @@ public class PaymentService {
     private final PaymentInvoiceRepository paymentInvoiceRepository;
     private final UserService userService;
     private final TelegramApiExecutor telegramApiExecutor;
+    private final Clock clock;
 
     public boolean sendFiatInvoice(Long chatId, String title, int amountRub, AbsSender sender) {
         int amountMinor;
@@ -51,58 +53,53 @@ public class PaymentService {
                     LogUtils.maskChatId(chatId), amountRub);
             return false;
         }
-
-        String payload = UUID.randomUUID().toString();
-        SendInvoice invoice = new SendInvoice();
-        invoice.setChatId(chatId.toString());
-        invoice.setTitle(title);
-        invoice.setDescription(DESCRIPTION);
-        invoice.setPayload(payload);
-        invoice.setProviderToken(paymentProperties.providerToken());
-        invoice.setCurrency(FIAT_CURRENCY);
-        invoice.setPrices(List.of(new LabeledPrice(title, amountMinor)));
-
-        PaymentInvoice saved = createInvoice(chatId, payload, amountMinor, FIAT_CURRENCY);
-        try {
-            telegramApiExecutor.executeWithRetry(sender, s -> s.execute(invoice));
-            log.info("Инвойс в рублях отправлен: chatId={}, amountRub={}",
-                    LogUtils.maskChatId(chatId), amountRub);
-            return true;
-        } catch (TelegramApiException e) {
-            deleteInvoiceQuietly(saved);
-            log.error("Не удалось отправить инвойс в рублях: chatId={}, amountRub={}: {}",
-                    LogUtils.maskChatId(chatId), amountRub, LogUtils.sanitize(e));
-            return false;
-        }
+        return sendInvoice(chatId, title, title, amountMinor,
+                FIAT_CURRENCY, paymentProperties.providerToken(), sender);
     }
 
     public boolean sendStarsInvoice(Long chatId, String title, int amountStars, AbsSender sender) {
+        return sendInvoice(chatId, title, STARS_PRICE_LABEL, amountStars,
+                STARS_CURRENCY, STARS_PROVIDER_TOKEN, sender);
+    }
+
+    /*
+     * Общая отправка счёта: рубли и звёзды отличаются только валютой,
+     * provider_token и подписью цены.
+     */
+    private boolean sendInvoice(Long chatId,
+                                String title,
+                                String priceLabel,
+                                int amount,
+                                String currency,
+                                String providerToken,
+                                AbsSender sender) {
         String payload = UUID.randomUUID().toString();
         SendInvoice invoice = new SendInvoice();
         invoice.setChatId(chatId.toString());
         invoice.setTitle(title);
         invoice.setDescription(DESCRIPTION);
         invoice.setPayload(payload);
-        invoice.setCurrency(STARS_CURRENCY);
-        invoice.setProviderToken(STARS_PROVIDER_TOKEN);
-        invoice.setPrices(List.of(new LabeledPrice(STARS_PRICE_LABEL, amountStars)));
+        invoice.setProviderToken(providerToken);
+        invoice.setCurrency(currency);
+        invoice.setPrices(List.of(new LabeledPrice(priceLabel, amount)));
 
-        PaymentInvoice saved = createInvoice(chatId, payload, amountStars, STARS_CURRENCY);
+        PaymentInvoice saved = createInvoice(chatId, payload, amount, currency);
         try {
             telegramApiExecutor.executeWithRetry(sender, s -> s.execute(invoice));
-            log.info("Инвойс в звёздах отправлен: chatId={}, amountStars={}",
-                    LogUtils.maskChatId(chatId), amountStars);
+            log.info("Инвойс отправлен: chatId={}, amount={} {}, title={}",
+                    LogUtils.maskChatId(chatId), amount, currency, title);
             return true;
         } catch (TelegramApiException e) {
             deleteInvoiceQuietly(saved);
-            log.error("Не удалось отправить инвойс: chatId={}, amountStars={}: {}",
-                    LogUtils.maskChatId(chatId), amountStars, LogUtils.sanitize(e));
+            log.error("Не удалось отправить инвойс: chatId={}, amount={} {}, title={}: {}",
+                    LogUtils.maskChatId(chatId), amount, currency, title, LogUtils.sanitize(e));
             return false;
         }
     }
 
     /*
-     * Проверяет PreCheckoutQuery по сохранённому счёту: payload, сумма, валюта и плательщик.
+     * Проверяет PreCheckoutQuery по сохранённому счёту: статус, свежесть
+     * (счёт старше 24 часов не подтверждаем), сумма, валюта и плательщик.
      */
     @Transactional(readOnly = true)
     public boolean validatePreCheckout(String payload,
@@ -112,33 +109,16 @@ public class PaymentService {
         if (payload == null || totalAmount == null || currency == null) {
             return false;
         }
+        Instant freshAfter = clock.instant().minus(INVOICE_TTL);
         return paymentInvoiceRepository.findByPayload(payload)
                 .filter(invoice -> PaymentInvoice.STATUS_CREATED.equals(invoice.getStatus()))
-                .filter(invoice -> invoice.getAmount() == totalAmount.longValue())
+                .filter(invoice -> invoice.getCreatedAt() != null
+                        && invoice.getCreatedAt().isAfter(freshAfter))
+                .filter(invoice -> Objects.equals(invoice.getAmount(), totalAmount.longValue()))
                 .filter(invoice -> currency.equals(invoice.getCurrency()))
                 .filter(invoice -> payerChatId != null
                         && payerChatId.equals(invoice.getTelegramChatId()))
                 .isPresent();
-    }
-
-    /*
-     * Раз в сутки закрываем брошенные корзины: счёт CREATED старше 24 часов
-     * больше не должен подтверждаться в PreCheckoutQuery. Так таблица не
-     * растёт бесконечно, а пользователь не оплатит «просроченный» счёт.
-     *
-     * @Transactional нужен для bulk update через @Modifying.
-     */
-    @Scheduled(cron = "0 15 3 * * *", zone = "Europe/Moscow")
-    @Transactional
-    public void expireStaleInvoices() {
-        Instant threshold = Instant.now().minus(INVOICE_TTL);
-        int expired = paymentInvoiceRepository.expireCreatedBefore(
-                threshold, PaymentInvoice.STATUS_EXPIRED, PaymentInvoice.STATUS_CREATED);
-        if (expired > 0) {
-            log.info("Помечено просроченными счетов: {} (созданы раньше {})", expired, threshold);
-        } else {
-            log.debug("Просроченных счетов нет");
-        }
     }
 
     /*
@@ -162,9 +142,9 @@ public class PaymentService {
                     invoicePayload,
                     PaymentInvoice.STATUS_PAID,
                     PaymentInvoice.STATUS_CREATED,
-                    Instant.now());
+                    clock.instant());
             if (updated == 0) {
-                log.warn("Счёт не найден, уже оплачен или истёк: payload={}", invoicePayload);
+                log.warn("Счёт не найден или уже оплачен: payload={}", invoicePayload);
             }
         }
         return true;
@@ -200,6 +180,7 @@ public class PaymentService {
         invoice.setAmount(amount);
         invoice.setCurrency(currency);
         invoice.setStatus(PaymentInvoice.STATUS_CREATED);
+        invoice.setCreatedAt(clock.instant());
         return paymentInvoiceRepository.save(invoice);
     }
 

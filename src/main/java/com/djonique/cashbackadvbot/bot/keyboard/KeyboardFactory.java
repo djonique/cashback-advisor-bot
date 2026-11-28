@@ -6,17 +6,20 @@ import com.djonique.cashbackadvbot.bot.FixedDonation;
 import com.djonique.cashbackadvbot.config.BotProperties;
 import com.djonique.cashbackadvbot.dto.BankCategoryDto;
 import com.djonique.cashbackadvbot.dto.BankDto;
+import com.djonique.cashbackadvbot.dto.UserRef;
+import com.djonique.cashbackadvbot.dto.ZoneOption;
+import com.djonique.cashbackadvbot.service.TimeZoneService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.webapp.WebAppInfo;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.Collator;
-import java.time.YearMonth;
 import java.time.ZoneId;
-import java.time.format.TextStyle;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -35,14 +38,23 @@ public class KeyboardFactory {
     private static final Set<String> ALL_PURCHASES_NAMES =
             Set.of("Все покупки", "На все покупки", "На все", "На всё");
     private static final String MY_SELECTIONS_PREFIX = "📋 Мои настройки на ";
-    private static final ZoneId MOSCOW_ZONE = ZoneId.of("Europe/Moscow");
     private final BotProperties botProperties;
+    private final TimeZoneService timeZoneService;
 
-    public InlineKeyboardMarkup getMainMenuKeyboard() {
+    /*
+     * Месяц в подписи кнопки считается в зоне пользователя: у Владивостока
+     * 1-е число наступает на 7 часов раньше, чем у Москвы. Зона приходит
+     * из UserRef, поэтому лишнего SELECT в app_user здесь нет.
+     */
+    public InlineKeyboardMarkup getMainMenuKeyboard(UserRef user) {
+        ZoneId zone = user == null
+                ? TimeZoneService.FALLBACK_ZONE
+                : timeZoneService.resolve(user.timeZone());
+        String monthName = timeZoneService.monthName(timeZoneService.currentMonth(zone));
         return InlineKeyboardMarkup.builder()
                 .keyboardRow(List.of(button("💳 " + BotButtons.CHOOSE_CARD, CallbackData.MENU_CHOOSE)))
                 .keyboardRow(List.of(button(
-                        MY_SELECTIONS_PREFIX + currentMonthName(), CallbackData.MENU_MY_SELECTIONS)))
+                        MY_SELECTIONS_PREFIX + monthName, CallbackData.MENU_MY_SELECTIONS)))
                 .keyboardRow(List.of(button("⚙️ " + BotButtons.SETUP, CallbackData.MENU_SETUP)))
                 .keyboardRow(List.of(button("💎 " + BotButtons.NEW_CARD, CallbackData.MENU_NEW_CARD)))
                 .keyboardRow(List.of(button("❤️ " + BotButtons.SUPPORT, CallbackData.MENU_SUPPORT)))
@@ -58,18 +70,6 @@ public class KeyboardFactory {
         return InlineKeyboardMarkup.builder()
                 .keyboardRow(List.of(urlButton(SHARE_BUTTON_TEXT, buildShareUrl())))
                 .build();
-    }
-
-    /*
-     * Название месяца берём по Москве: именно по этой зоне SelectionService
-     * определяет текущий год-месяц для настроек кешбэка.
-     */
-    private String currentMonthName() {
-        Locale russian = Locale.of("ru");
-        return YearMonth.now(MOSCOW_ZONE)
-                .getMonth()
-                .getDisplayName(TextStyle.FULL_STANDALONE, russian)
-                .toLowerCase(russian);
     }
 
     public InlineKeyboardMarkup getBackToMainKeyboard() {
@@ -95,12 +95,63 @@ public class KeyboardFactory {
                 .build();
     }
 
-    public InlineKeyboardMarkup getBankListKeyboard(List<BankDto> banks) {
+    public InlineKeyboardMarkup getBankListKeyboard(List<BankDto> banks,
+                                                    boolean notificationsEnabled,
+                                                    String zoneLabel) {
         InlineKeyboardMarkup.InlineKeyboardMarkupBuilder builder = InlineKeyboardMarkup.builder();
         banks.forEach(bank -> builder.keyboardRow(
                 List.of(button(bank.name(), CallbackData.SETUP_BANK_PREFIX + bank.id()))));
+        // Настройки уведомлений живут на первом экране мастера: банк и категории
+        // выбираются часто, а часовой пояс и напоминания — редко, но искать
+        // их в отдельном разделе неудобно.
+        builder.keyboardRow(List.of(button(notificationsLabel(notificationsEnabled),
+                CallbackData.NOTIFY_TOGGLE)));
+        builder.keyboardRow(List.of(button("🌍 " + BotButtons.TIMEZONE + ": " + zoneLabel,
+                CallbackData.ZONE_MENU)));
         builder.keyboardRow(List.of(button("🔙 " + BotButtons.BACK_TO_MENU, CallbackData.MENU_MAIN)));
         return builder.build();
+    }
+
+    public InlineKeyboardMarkup getTimeZoneKeyboard(List<ZoneOption> options, String currentIana) {
+        InlineKeyboardMarkup.InlineKeyboardMarkupBuilder builder = InlineKeyboardMarkup.builder();
+        /*
+         * Mini App сам определяет зону телефона и присылает её боту.
+         * Кнопка требует HTTPS-адрес, поэтому без настроенного URL её нет,
+         * а города ниже остаются рабочим запасным вариантом.
+         */
+        if (botProperties.hasMiniApp()) {
+            builder.keyboardRow(List.of(InlineKeyboardButton.builder()
+                    .text("📍 Определить автоматически")
+                    .webApp(new WebAppInfo(botProperties.getMiniAppUrl()))
+                    .build()));
+        }
+        for (int i = 0; i < options.size(); i += 2) {
+            List<InlineKeyboardButton> row = new ArrayList<>(2);
+            for (int j = i; j < Math.min(i + 2, options.size()); j++) {
+                ZoneOption option = options.get(j);
+                String text = (option.iana().equals(currentIana) ? "✅ " : "") + option.city();
+                row.add(button(text, CallbackData.ZONE_SET_PREFIX + option.iana()));
+            }
+            builder.keyboardRow(row);
+        }
+        builder.keyboardRow(List.of(button("🔙 " + BotButtons.BACK, CallbackData.MENU_SETUP)));
+        return builder.build();
+    }
+
+    /*
+     * Клавиатура после сохранения зоны из Mini App: Mini App закрывается,
+     * поэтому нужен явный путь обратно в мастер или в главное меню.
+     */
+    public InlineKeyboardMarkup getZoneSavedKeyboard() {
+        return InlineKeyboardMarkup.builder()
+                .keyboardRow(List.of(button("⚙️ " + BotButtons.SETUP, CallbackData.MENU_SETUP)))
+                .keyboardRow(List.of(button("🏠 " + BotButtons.MAIN_MENU, CallbackData.MENU_MAIN)))
+                .build();
+    }
+
+    private String notificationsLabel(boolean enabled) {
+        return (enabled ? "🔔 " : "🔕 ") + BotButtons.NOTIFICATIONS + ": "
+                + (enabled ? "включены" : "отключены");
     }
 
     public InlineKeyboardMarkup getCategoryKeyboard(List<BankCategoryDto> categories, Set<Long> selectedIds) {

@@ -11,6 +11,7 @@ import com.djonique.cashbackadvbot.dto.SelectionContext;
 import com.djonique.cashbackadvbot.dto.UserRef;
 import com.djonique.cashbackadvbot.exception.ValidationException;
 import com.djonique.cashbackadvbot.service.BankCatalogService;
+import com.djonique.cashbackadvbot.service.TimeZoneService;
 import com.djonique.cashbackadvbot.service.UserStateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,40 +35,49 @@ public class SetupHandler {
     private final CallbackSupport callbackSupport;
     private final UserStateService userStateService;
     private final BankCatalogService bankCatalogService;
+    private final TimeZoneService timeZoneService;
     private final KeyboardFactory keyboardFactory;
     private final BotSender botSender;
     private final SetupDialogHandler setupDialogHandler;
 
-    public void handleSetup(CallbackQuery callbackQuery) {
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
+    public void handleSetup(CallbackQuery callbackQuery, UserRef user) {
         if (user == null) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);
             return;
         }
-        List<BankDto> banks = prepareBankSelection(user);
-        if (!callbackSupport.editOrSend(callbackQuery, CHOOSE_BANK_TEXT,
-                keyboardFactory.getBankListKeyboard(banks))) {
+        if (!renderSetupScreen(callbackQuery, user)) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.MENU_UPDATE_FAILED);
             return;
         }
         botSender.answerCallback(callbackQuery.getId(), null);
     }
 
-    public void openBankSelection(UserRef user, Long chatId) {
-        List<BankDto> banks = prepareBankSelection(user);
-        botSender.send(chatId, CHOOSE_BANK_TEXT, keyboardFactory.getBankListKeyboard(banks));
-    }
-
-    private List<BankDto> prepareBankSelection(UserRef user) {
+    /*
+     * Перерисовывает первый экран мастера: список банков плюс настройки
+     * напоминаний и часового пояса. Используется и после их изменения,
+     * чтобы подписи кнопок не устаревали.
+     */
+    public boolean renderSetupScreen(CallbackQuery callbackQuery, UserRef user) {
         userStateService.setState(user.id(), DialogState.CHOOSING_BANK, null);
         List<BankDto> banks = bankCatalogService.getBanksOrdered();
         log.info("Настройка кешбэка: userId={}, доступно банков={}", user.id(), banks.size());
-        return banks;
+        return callbackSupport.editOrSend(callbackQuery, CHOOSE_BANK_TEXT,
+                keyboardFactory.getBankListKeyboard(banks,
+                        user.notificationsEnabled(),
+                        timeZoneService.zoneLabel(user.timeZone())));
     }
 
-    public void handleBankSelected(String data, CallbackQuery callbackQuery) {
+    public void openBankSelection(UserRef user, Long chatId) {
+        userStateService.setState(user.id(), DialogState.CHOOSING_BANK, null);
+        List<BankDto> banks = bankCatalogService.getBanksOrdered();
+        botSender.send(chatId, CHOOSE_BANK_TEXT,
+                keyboardFactory.getBankListKeyboard(banks,
+                        user.notificationsEnabled(),
+                        timeZoneService.zoneLabel(user.timeZone())));
+    }
+
+    public void handleBankSelected(String data, CallbackQuery callbackQuery, UserRef user) {
         Long bankId = callbackSupport.parseId(data.substring(CallbackData.SETUP_BANK_PREFIX.length()));
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
         if (callbackSupport.ensureState(user, callbackQuery, DialogState.CHOOSING_BANK)) {
             return;
         }
@@ -94,9 +104,8 @@ public class SetupHandler {
         botSender.answerCallback(callbackQuery.getId(), null);
     }
 
-    public void handleCategoryToggle(String data, CallbackQuery callbackQuery) {
+    public void handleCategoryToggle(String data, CallbackQuery callbackQuery, UserRef user) {
         Long categoryId = callbackSupport.parseId(data.substring(CallbackData.SETUP_TOGGLE_PREFIX.length()));
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
         if (callbackSupport.ensureState(user, callbackQuery, DialogState.CHOOSING_CATEGORIES)) {
             return;
         }
@@ -139,8 +148,7 @@ public class SetupHandler {
         botSender.answerCallback(callbackQuery.getId(), null);
     }
 
-    public void handleDone(CallbackQuery callbackQuery) {
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
+    public void handleDone(CallbackQuery callbackQuery, UserRef user) {
         if (callbackSupport.ensureState(user, callbackQuery, DialogState.CHOOSING_CATEGORIES)) {
             return;
         }

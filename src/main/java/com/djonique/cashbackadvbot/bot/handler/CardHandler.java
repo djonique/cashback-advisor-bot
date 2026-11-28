@@ -53,7 +53,7 @@ public class CardHandler {
             log.info("Ничего не найдено: userId={}, inputLength={}",
                     user.id(), trimmedInput.length());
             botSender.send(user.telegramChatId(), NOT_FOUND_TEXT,
-                    keyboardFactory.getMainMenuKeyboard());
+                    keyboardFactory.getMainMenuKeyboard(user));
             return;
         }
 
@@ -61,7 +61,7 @@ public class CardHandler {
                 recommendations.size(), user.id());
         String text = buildRecommendationsText(trimmedInput, recommendations);
         if (!botSender.send(user.telegramChatId(), text,
-                keyboardFactory.getMainMenuKeyboard())) {
+                keyboardFactory.getMainMenuKeyboard(user))) {
             log.warn("Не удалось отправить рекомендации chatId={}",
                     LogUtils.maskChatId(user.telegramChatId()));
         }

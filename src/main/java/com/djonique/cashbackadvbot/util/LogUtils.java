@@ -10,6 +10,9 @@ public final class LogUtils {
     private static final Pattern BOT_TOKEN = Pattern.compile("bot\\d+:[A-Za-z0-9_-]+");
     private static final Pattern PAYMENT_PROVIDER_TOKEN =
             Pattern.compile("\\b\\d{6,12}:(?:TEST|LIVE):[A-Za-z0-9_-]+\\b");
+    /* Токен вида 123456789:ABCdef... — в том числе без префикса bot (например, в URL). */
+    private static final Pattern TELEGRAM_TOKEN =
+            Pattern.compile("\\b\\d{6,12}:[A-Za-z0-9_-]{20,}\\b");
 
     private LogUtils() {
     }
@@ -22,12 +25,27 @@ public final class LogUtils {
         return value.length() <= 4 ? "***" : "***" + value.substring(value.length() - 4);
     }
 
+    /*
+     * Собирает сообщения всей цепочки cause: токен может быть не в верхнем
+     * исключении, а в обёрнутом (например, в URL из IOException).
+     */
     public static String sanitize(Throwable throwable) {
-        String message = throwable.getMessage();
-        if (message == null) {
-            return throwable.getClass().getSimpleName();
+        if (throwable == null) {
+            return "null";
         }
-        String sanitized = BOT_TOKEN.matcher(message).replaceAll("bot<TOKEN>");
-        return PAYMENT_PROVIDER_TOKEN.matcher(sanitized).replaceAll("<PAYMENT_PROVIDER_TOKEN>");
+        StringBuilder chain = new StringBuilder();
+        for (Throwable current = throwable; current != null; current = current.getCause()) {
+            String message = current.getMessage();
+            chain.append(message == null ? current.getClass().getSimpleName() : message);
+            if (current.getCause() != null) {
+                chain.append(" <- ");
+            }
+            if (current.getCause() == current) {
+                break; // защита от циклической цепочки cause
+            }
+        }
+        String sanitized = BOT_TOKEN.matcher(chain).replaceAll("bot<TOKEN>");
+        sanitized = PAYMENT_PROVIDER_TOKEN.matcher(sanitized).replaceAll("<PAYMENT_PROVIDER_TOKEN>");
+        return TELEGRAM_TOKEN.matcher(sanitized).replaceAll("<TOKEN>");
     }
 }

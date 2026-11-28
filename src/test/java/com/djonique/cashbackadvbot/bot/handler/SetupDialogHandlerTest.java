@@ -141,6 +141,6 @@ class SetupDialogHandlerTest {
     }
 
     private UserRef user() {
-        return new UserRef(1L, 100L);
+        return new UserRef(1L, 100L, "Europe/Moscow", false);
     }
 }

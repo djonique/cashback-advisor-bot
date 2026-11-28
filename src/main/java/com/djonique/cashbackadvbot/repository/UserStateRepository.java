@@ -19,6 +19,23 @@ public interface UserStateRepository extends JpaRepository<UserState, Long> {
     @Query("SELECT s FROM UserState s WHERE s.id = :id")
     Optional<UserState> findByIdForUpdate(@Param("id") Long id);
 
+    /*
+     * Гарантирует, что строка состояния существует до SELECT ... FOR UPDATE.
+     * Блокировка несуществующей строки ничего не блокирует: два первых
+     * апдейта одного пользователя оба ушли бы в INSERT и один упал бы
+     * на PK violation. ON CONFLICT DO NOTHING делает вставку безопасной.
+     *
+     * state = IDLE — временное значение: в той же транзакции вызывающий
+     * метод всё равно выставит актуальное состояние.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            INSERT INTO user_state (user_id, state, context)
+            VALUES (:userId, 'IDLE', NULL)
+            ON CONFLICT (user_id) DO NOTHING
+            """, nativeQuery = true)
+    int insertIfAbsent(@Param("userId") Long userId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM UserState s WHERE s.user.id = :userId")
     void deleteByUserId(@Param("userId") Long userId);

@@ -49,17 +49,11 @@ public interface PaymentInboxRepository extends JpaRepository<PaymentInbox, Long
     Optional<PaymentInbox> findByTelegramChargeId(String telegramChargeId);
 
     /*
-     * Платежи, которые не удалось разобрать в момент получения update.
-     * Ограничение в 24 часа не даёт джобе бесконечно ретраить «мёртвые» записи.
+     * Пачка необработанных платежей в порядке поступления.
+     * Отдельного захвата строк нет: приложение одно, а @Scheduled
+     * с fixedDelay не запускает два прохода одновременно.
      */
-    @Query(value = """
-            SELECT * FROM payment_inbox
-            WHERE processed_at IS NULL
-              AND received_at > now() - interval '24 hours'
-            ORDER BY received_at
-            LIMIT :batchSize
-            """, nativeQuery = true)
-    List<PaymentInbox> findUnprocessed(@Param("batchSize") int batchSize);
+    List<PaymentInbox> findTop200ByProcessedAtIsNullOrderByReceivedAtAsc();
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """

@@ -4,25 +4,39 @@ import com.djonique.cashbackadvbot.bot.BotButtons;
 import com.djonique.cashbackadvbot.bot.CallbackData;
 import com.djonique.cashbackadvbot.config.BotProperties;
 import com.djonique.cashbackadvbot.dto.BankCategoryDto;
+import com.djonique.cashbackadvbot.dto.BankDto;
+import com.djonique.cashbackadvbot.dto.UserRef;
+import com.djonique.cashbackadvbot.dto.ZoneOption;
+import com.djonique.cashbackadvbot.repository.AppUserRepository;
+import com.djonique.cashbackadvbot.service.TimeZoneService;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.YearMonth;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneId;
-import java.time.format.TextStyle;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 class KeyboardFactoryTest {
 
+    private static final long USER_ID = 1L;
+    private static final UserRef USER =
+            new UserRef(USER_ID, 100L, "Europe/Moscow", true);
+    // Середина ноября: граница месяца не влияет на ожидаемый месяц.
+    private static final Instant NOW = Instant.parse("2026-11-15T00:00:00Z");
+
     private final BotProperties botProperties = new BotProperties();
-    private final KeyboardFactory keyboardFactory = new KeyboardFactory(botProperties);
+    private final AppUserRepository appUserRepository = mock(AppUserRepository.class);
+    private final TimeZoneService timeZoneService = new TimeZoneService(
+            appUserRepository, Clock.fixed(NOW, ZoneId.of("Europe/Moscow")));
+    private final KeyboardFactory keyboardFactory = new KeyboardFactory(botProperties, timeZoneService);
 
     @Test
     void shouldPutAllPurchasesFirstAndSortOthersAlphabetically() {
@@ -41,25 +55,44 @@ class KeyboardFactoryTest {
 
     @Test
     void shouldAddMySelectionsButtonWithCurrentRussianMonth() {
-        InlineKeyboardMarkup markup = keyboardFactory.getMainMenuKeyboard();
+        InlineKeyboardMarkup markup = keyboardFactory.getMainMenuKeyboard(USER);
 
         assertThat(markup.getKeyboard().stream()
                 .flatMap(List::stream)
                 .filter(button -> CallbackData.MENU_MY_SELECTIONS.equals(button.getCallbackData())))
                 .singleElement()
                 .extracting(InlineKeyboardButton::getText)
-                .isEqualTo("📋 Мои настройки на " + currentMonthName());
+                .isEqualTo("📋 Мои настройки на ноябрь");
+    }
+
+    /*
+     * Регрессия на разные полуночи: в 02:00 по Владивостоку уже 1 декабря,
+     * а по Москве ещё 30 ноября. Кнопка обязана показывать месяц пользователя,
+     * иначе он увидит «ноябрь», а настройки сохранятся в «декабрь».
+     */
+    @Test
+    void shouldUseUserZoneForMonthLabel() {
+        Instant vladivostokFirstOfDecember = Instant.parse("2026-11-30T16:00:00Z");
+        KeyboardFactory factory = new KeyboardFactory(botProperties, new TimeZoneService(
+                appUserRepository, Clock.fixed(vladivostokFirstOfDecember, ZoneId.of("UTC"))));
+
+        InlineKeyboardMarkup markup = factory.getMainMenuKeyboard(
+                new UserRef(7L, 100L, "Asia/Vladivostok", true));
+
+        assertThat(menuTextByCallback(markup, CallbackData.MENU_MY_SELECTIONS))
+                .isEqualTo("📋 Мои настройки на декабрь");
     }
 
     @Test
     void shouldBuildMainMenuWithoutShareButtonInFixedOrder() {
-        List<List<InlineKeyboardButton>> rows = keyboardFactory.getMainMenuKeyboard().getKeyboard();
+        List<List<InlineKeyboardButton>> rows =
+                keyboardFactory.getMainMenuKeyboard(USER).getKeyboard();
 
         assertThat(rows)
                 .extracting(row -> row.getFirst().getText())
                 .containsExactly(
                         "💳 " + BotButtons.CHOOSE_CARD,
-                        "📋 Мои настройки на " + currentMonthName(),
+                        "📋 Мои настройки на ноябрь",
                         "⚙️ " + BotButtons.SETUP,
                         "💎 " + BotButtons.NEW_CARD,
                         "❤️ " + BotButtons.SUPPORT,
@@ -74,6 +107,67 @@ class KeyboardFactoryTest {
                         CallbackData.MENU_NEW_CARD,
                         CallbackData.MENU_SUPPORT,
                         CallbackData.MENU_HELP);
+    }
+
+    /*
+     * Напоминания и часовой пояс живут на первом экране мастера настройки,
+     * а не отдельным пунктом главного меню.
+     */
+    @Test
+    void shouldPutNotificationAndZoneSettingsOnSetupScreen() {
+        InlineKeyboardMarkup markup = keyboardFactory.getBankListKeyboard(
+                List.of(new BankDto(1L, "Тестовый банк")), false, "Владивосток");
+
+        assertThat(menuTextByCallback(markup, CallbackData.NOTIFY_TOGGLE))
+                .isEqualTo("🔕 " + BotButtons.NOTIFICATIONS + ": отключены");
+        assertThat(menuTextByCallback(markup, CallbackData.ZONE_MENU))
+                .isEqualTo("🌍 " + BotButtons.TIMEZONE + ": Владивосток");
+    }
+
+    @Test
+    void shouldMarkCurrentZoneInTimeZoneKeyboard() {
+        List<ZoneOption> options = List.of(
+                new ZoneOption("Europe/Moscow", "Москва"),
+                new ZoneOption("Asia/Vladivostok", "Владивосток"));
+
+        InlineKeyboardMarkup markup = keyboardFactory.getTimeZoneKeyboard(options, "Asia/Vladivostok");
+
+        assertThat(markup.getKeyboard().stream().flatMap(List::stream))
+                .extracting(InlineKeyboardButton::getText)
+                .containsExactly("Москва", "✅ Владивосток", "🔙 " + BotButtons.BACK);
+        assertThat(markup.getKeyboard().stream().flatMap(List::stream))
+                .extracting(InlineKeyboardButton::getCallbackData)
+                .containsExactly(
+                        CallbackData.ZONE_SET_PREFIX + "Europe/Moscow",
+                        CallbackData.ZONE_SET_PREFIX + "Asia/Vladivostok",
+                        CallbackData.MENU_SETUP);
+    }
+
+    @Test
+    void shouldAddMiniAppButton_whenHttpsUrlConfigured() {
+        botProperties.setMiniAppUrl("https://example.com/mini-app/");
+
+        InlineKeyboardMarkup markup = keyboardFactory.getTimeZoneKeyboard(
+                List.of(new ZoneOption("Europe/Moscow", "Москва")), "Europe/Moscow");
+
+        InlineKeyboardButton button = markup.getKeyboard().getFirst().getFirst();
+        assertThat(button.getText()).isEqualTo("📍 Определить автоматически");
+        assertThat(button.getCallbackData()).isNull();
+        assertThat(button.getWebApp()).isNotNull();
+        assertThat(button.getWebApp().getUrl()).isEqualTo("https://example.com/mini-app/");
+    }
+
+    @Test
+    void shouldHideMiniAppButton_whenUrlIsNotHttps() {
+        botProperties.setMiniAppUrl("http://example.com/mini-app/");
+
+        InlineKeyboardMarkup markup = keyboardFactory.getTimeZoneKeyboard(
+                List.of(new ZoneOption("Europe/Moscow", "Москва")), "Europe/Moscow");
+
+        assertThat(markup.getKeyboard().stream().flatMap(List::stream))
+                .extracting(InlineKeyboardButton::getText)
+                .doesNotContain("📍 Определить автоматически");
+        assertThat(markup.getKeyboard().getFirst().getFirst().getWebApp()).isNull();
     }
 
     @Test
@@ -91,10 +185,12 @@ class KeyboardFactoryTest {
                                 StandardCharsets.UTF_8));
     }
 
-    private String currentMonthName() {
-        return YearMonth.now(ZoneId.of("Europe/Moscow"))
-                .getMonth()
-                .getDisplayName(TextStyle.FULL_STANDALONE, Locale.of("ru"))
-                .toLowerCase(Locale.of("ru"));
+    private String menuTextByCallback(InlineKeyboardMarkup markup, String callbackData) {
+        return markup.getKeyboard().stream()
+                .flatMap(List::stream)
+                .filter(button -> callbackData.equals(button.getCallbackData()))
+                .map(InlineKeyboardButton::getText)
+                .findFirst()
+                .orElseThrow();
     }
 }

@@ -2,8 +2,11 @@ package com.djonique.cashbackadvbot.repository;
 
 import com.djonique.cashbackadvbot.bot.state.DialogState;
 import com.djonique.cashbackadvbot.domain.AppUser;
+import com.djonique.cashbackadvbot.domain.PaymentInbox;
 import com.djonique.cashbackadvbot.domain.Store;
 import com.djonique.cashbackadvbot.domain.UserState;
+import com.djonique.cashbackadvbot.service.PaymentInboxService;
+import com.djonique.cashbackadvbot.service.StaticCatalogService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -13,6 +16,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -31,13 +36,13 @@ class RepositoryQueryIntegrationTest {
     private BankCategoryRepository bankCategoryRepository;
 
     @Autowired
-    private CategoryRepository categoryRepository;
-
-    @Autowired
     private StoreRepository storeRepository;
 
     @Autowired
     private UserBankSelectionRepository userBankSelectionRepository;
+
+    @Autowired
+    private UserStateRepository userStateRepository;
 
     @Autowired
     private BankExcludedMccRepository bankExcludedMccRepository;
@@ -46,17 +51,25 @@ class RepositoryQueryIntegrationTest {
     private PaymentRepository paymentRepository;
 
     @Autowired
+    private PaymentInboxRepository paymentInboxRepository;
+
+    @Autowired
     private AppUserRepository appUserRepository;
+
+    @Autowired
+    private StaticCatalogService staticCatalogService;
 
     @Autowired
     private EntityManager entityManager;
 
     @Test
     void shouldExecuteCatalogQueries() {
-        assertThat(bankCategoryRepository.findAllByBankId(1L)).isNotNull();
-        assertThat(categoryRepository.findByNameOrAlias("Супермаркеты")).isNotEmpty();
-        assertThat(categoryRepository.findByNameOrAlias("продукты")).isNotEmpty();
-        assertThat(categoryRepository.findByNameOrAlias("па")).isEmpty();
+        assertThat(bankCategoryRepository.findAllWithRefs()).isNotEmpty();
+        // Кэш поиска прогревается при старте контекста из тех же таблиц:
+        // проверяем, что регистронезависимый поиск работает на реальных данных.
+        assertThat(staticCatalogService.findCategoryIds("Супермаркеты")).isNotEmpty();
+        assertThat(staticCatalogService.findCategoryIds("продукты")).isNotEmpty();
+        assertThat(staticCatalogService.findCategoryIds("па")).isEmpty();
 
         // Магазины грузятся целиком вместе с категориями: точное сравнение — в сервисе.
         assertThat(storeRepository.findAllWithCategory())
@@ -75,8 +88,10 @@ class RepositoryQueryIntegrationTest {
     }
 
     @Test
-    void shouldExecuteExcludedMccQuery() {
-        assertThat(bankExcludedMccRepository.findBankIdsByMccCode("5411")).isNotNull();
+    void shouldLoadMccMappingsAndExclusions() {
+        assertThat(staticCatalogService.findPairsByMccCodes(Set.of("5411"))).isNotEmpty();
+        assertThat(staticCatalogService.findExcludedBankIds(Set.of("5411"))).isNotNull();
+        assertThat(bankExcludedMccRepository.findAllWithBank()).isNotEmpty();
     }
 
     @Test
@@ -122,5 +137,75 @@ class RepositoryQueryIntegrationTest {
 
         assertThat(first).isEqualTo(1);
         assertThat(duplicate).isZero();
+    }
+
+    @Test
+    @Transactional
+    void shouldUpsertUserWithoutAbortingTransaction() {
+        AppUser created = appUserRepository.upsert(9_999_997L, "first-name");
+        AppUser sameWithoutUsername = appUserRepository.upsert(9_999_997L, null);
+
+        // Hibernate 7 ищет в RETURNING все замапленные колонки, включая created_at.
+        assertThat(created.getCreatedAt()).isNotNull();
+        // Новому пользователю месяц сразу помечен обработанным: напоминание
+        // в момент регистрации не нужно, первое придёт 1-го числа.
+        assertThat(created.getLastNotifiedMonth()).matches("\\d{4}-\\d{2}");
+        assertThat(created.isNotificationsEnabled()).isTrue();
+        assertThat(created.getTimezone()).isEqualTo("Europe/Moscow");
+
+        // Повторный upsert не создаёт дубль и не затирает username на NULL.
+        assertThat(sameWithoutUsername.getId()).isEqualTo(created.getId());
+        assertThat(sameWithoutUsername.getUsername()).isEqualTo("first-name");
+
+        appUserRepository.upsert(9_999_997L, "second-name");
+        // Native query не обновляет уже managed entity — перечитываем из БД.
+        entityManager.clear();
+        AppUser renamed = appUserRepository.findByTelegramChatId(9_999_997L).orElseThrow();
+
+        assertThat(renamed.getId()).isEqualTo(created.getId());
+        assertThat(renamed.getUsername()).isEqualTo("second-name");
+        assertThat(entityManager.createQuery(
+                        "SELECT COUNT(u) FROM AppUser u WHERE u.telegramChatId = :chatId", Long.class)
+                .setParameter("chatId", 9_999_997L)
+                .getSingleResult()).isEqualTo(1L);
+    }
+
+    @Test
+    @Transactional
+    void shouldInsertUserStateOnlyOnce() {
+        AppUser user = new AppUser();
+        user.setTelegramChatId(9_999_995L);
+        entityManager.persist(user);
+        entityManager.flush();
+
+        assertThat(userStateRepository.insertIfAbsent(user.getId())).isEqualTo(1);
+        assertThat(userStateRepository.insertIfAbsent(user.getId())).isZero();
+
+        UserState created = userStateRepository.findByIdForUpdate(user.getId()).orElseThrow();
+        assertThat(created.getState()).isEqualTo(DialogState.IDLE.name());
+        assertThat(created.getVersion()).isZero();
+    }
+
+    @Test
+    @Transactional
+    void shouldReturnOnlyUnprocessedPaymentInboxInArrivalOrder() {
+        String chargeId = "telegram-charge-inbox-1";
+        paymentInboxRepository.insertIfAbsent(
+                chargeId, 9_999_996L, "inbox-user", null, "provider-inbox-1", 1_000L, "RUB");
+        Long inboxId = paymentInboxRepository.findByTelegramChargeId(chargeId)
+                .orElseThrow()
+                .getId();
+
+        assertThat(paymentInboxRepository.findTop200ByProcessedAtIsNullOrderByReceivedAtAsc())
+                .extracting(PaymentInbox::getId)
+                .contains(inboxId);
+
+        assertThat(paymentInboxRepository.markProcessed(inboxId)).isEqualTo(1);
+        assertThat(paymentInboxRepository.findTop200ByProcessedAtIsNullOrderByReceivedAtAsc())
+                .extracting(PaymentInbox::getId)
+                .doesNotContain(inboxId);
+
+        // Повторная отметка ничего не меняет: платёж уже обработан.
+        assertThat(paymentInboxRepository.markProcessed(inboxId)).isZero();
     }
 }

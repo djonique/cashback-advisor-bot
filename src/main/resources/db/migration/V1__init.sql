@@ -4,9 +4,6 @@
 -- СУБД: PostgreSQL 16
 -- ============================================================================
 
--- Нужен для быстрого поиска по подстроке (LIKE '%...%').
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-
 CREATE TABLE bank (
     id            BIGSERIAL    PRIMARY KEY,
     name          VARCHAR(100) NOT NULL,
@@ -25,8 +22,6 @@ CREATE TABLE category (
     CONSTRAINT ux_category_slug UNIQUE (slug)
 );
 COMMENT ON TABLE category IS 'Категории кешбэка, общие для всех банков';
-
-CREATE INDEX idx_category_name_trgm ON category USING GIN (lower(name) gin_trgm_ops);
 
 CREATE TABLE bank_category (
     id          BIGSERIAL PRIMARY KEY,
@@ -73,25 +68,32 @@ CREATE TABLE category_alias (
 );
 COMMENT ON TABLE category_alias IS 'Синонимы названий категорий для поиска (например, АЗС для Топливо)';
 
-CREATE INDEX idx_category_alias_alias_trgm ON category_alias USING GIN (lower(alias) gin_trgm_ops);
-
 -- ----------------------------------------------------------------------------
 -- Пользовательские данные (создаются в рантайме)
 -- ----------------------------------------------------------------------------
 
 CREATE TABLE app_user (
-    id               BIGSERIAL   PRIMARY KEY,
-    telegram_chat_id BIGINT      NOT NULL,
-    username         VARCHAR(255) NULL,
-    timezone         VARCHAR(50) NOT NULL DEFAULT 'Europe/Moscow',
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    id                    BIGSERIAL   PRIMARY KEY,
+    telegram_chat_id      BIGINT      NOT NULL,
+    username              VARCHAR(255) NULL,
+    timezone              VARCHAR(50) NOT NULL DEFAULT 'Europe/Moscow',
+    notifications_enabled BOOLEAN     NOT NULL DEFAULT TRUE,
+    telegram_blocked_at   TIMESTAMPTZ NULL,
+    last_notified_month   CHAR(7)     NULL,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ux_app_user_chat_id UNIQUE (telegram_chat_id)
 );
 COMMENT ON TABLE  app_user                  IS 'Пользователи Telegram-бота';
 COMMENT ON COLUMN app_user.telegram_chat_id IS 'ID чата в Telegram — первичный идентификатор пользователя';
-COMMENT ON COLUMN app_user.timezone         IS 'IANA-зона пользователя для ежемесячных напоминаний';
+COMMENT ON COLUMN app_user.timezone         IS 'IANA-зона пользователя: в ней считаются месяц настроек и время напоминания';
+COMMENT ON COLUMN app_user.notifications_enabled IS 'Выбор пользователя: FALSE — ежемесячные напоминания отключены';
+COMMENT ON COLUMN app_user.telegram_blocked_at   IS 'Когда Telegram ответил 403 (бот заблокирован); сбрасывается при следующем обращении';
+COMMENT ON COLUMN app_user.last_notified_month   IS 'Последний месяц (YYYY-MM), за который пользователю отправлено уведомление; NULL — ещё не отправляли';
 
-CREATE INDEX idx_app_user_timezone ON app_user (timezone);
+-- Планировщик каждые 5 минут ищет получателей по зоне и неотправленному месяцу.
+CREATE INDEX idx_app_user_notify
+    ON app_user (timezone, last_notified_month)
+    WHERE notifications_enabled AND telegram_blocked_at IS NULL;
 
 CREATE TABLE user_bank_selection (
     id               BIGSERIAL    PRIMARY KEY,

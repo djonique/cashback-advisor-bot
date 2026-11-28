@@ -1,11 +1,9 @@
 package com.djonique.cashbackadvbot.service;
 
 import com.djonique.cashbackadvbot.bot.state.DialogState;
-import com.djonique.cashbackadvbot.domain.AppUser;
 import com.djonique.cashbackadvbot.domain.UserState;
 import com.djonique.cashbackadvbot.exception.ValidationException;
 import com.djonique.cashbackadvbot.repository.UserStateRepository;
-import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,13 +21,11 @@ import java.util.function.UnaryOperator;
 public class UserStateService {
 
     private final UserStateRepository userStateRepository;
-    private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
 
     @Transactional
     public void setState(Long userId, DialogState state, Object contextObject) {
-        UserState userState = userStateRepository.findByIdForUpdate(userId)
-                .orElseGet(() -> newUserState(userId));
+        UserState userState = lockOrCreate(userId);
 
         userState.setState(state.name());
         userState.setContext(toJson(contextObject));
@@ -63,8 +59,7 @@ public class UserStateService {
                                DialogState state,
                                Class<T> type,
                                UnaryOperator<T> mutator) {
-        UserState userState = userStateRepository.findByIdForUpdate(userId)
-                .orElseGet(() -> newUserState(userId));
+        UserState userState = lockOrCreate(userId);
 
         T current = userState.getContext() == null || userState.getContext().isBlank()
                 ? null
@@ -94,10 +89,17 @@ public class UserStateService {
         log.debug("Состояния {} пользователей очищены", userIds.size());
     }
 
-    private UserState newUserState(Long userId) {
-        UserState userState = new UserState();
-        userState.setUser(entityManager.getReference(AppUser.class, userId));
-        return userState;
+    private UserState lockOrCreate(Long userId) {
+        /*
+         * insertIfAbsent гарантирует наличие строки: SELECT ... FOR UPDATE
+         * по отсутствующей строке не блокирует ничего, и два параллельных
+         * первых апдейта получили бы PK violation. После вставки блокировка
+         * реально сериализует апдейты одного пользователя.
+         */
+        userStateRepository.insertIfAbsent(userId);
+        return userStateRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Не удалось создать user_state для userId=" + userId));
     }
 
     private DialogState parseState(String state) {

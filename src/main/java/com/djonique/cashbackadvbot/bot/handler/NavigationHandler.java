@@ -38,12 +38,12 @@ public class NavigationHandler {
 
     public void sendStart(Long chatId, UserRef user) {
         log.info("Обработан /start: userId={}", user.id());
-        botSender.send(chatId, START_TEXT, keyboardFactory.getMainMenuKeyboard());
+        botSender.send(chatId, START_TEXT, keyboardFactory.getMainMenuKeyboard(user));
     }
 
     public void sendMenu(Long chatId, UserRef user) {
         log.info("Обработан /menu: userId={}", user.id());
-        botSender.send(chatId, MENU_TEXT, keyboardFactory.getMainMenuKeyboard());
+        botSender.send(chatId, MENU_TEXT, keyboardFactory.getMainMenuKeyboard(user));
     }
 
     public void sendShare(Long chatId) {
@@ -54,9 +54,9 @@ public class NavigationHandler {
         helpHandler.sendHelp(chatId);
     }
 
-    public void showMainMenu(CallbackQuery callbackQuery) {
+    public void showMainMenu(CallbackQuery callbackQuery, UserRef user) {
         if (!callbackSupport.editOrSend(callbackQuery, MENU_TEXT,
-                keyboardFactory.getMainMenuKeyboard())) {
+                keyboardFactory.getMainMenuKeyboard(user))) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.MENU_UPDATE_FAILED);
             return;
         }

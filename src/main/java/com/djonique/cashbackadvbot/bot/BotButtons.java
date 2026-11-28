@@ -17,6 +17,9 @@ public final class BotButtons {
     public static final String BACK = "Назад";
     public static final String DONE = "Готово";
 
+    public static final String NOTIFICATIONS = "Напоминания";
+    public static final String TIMEZONE = "Часовой пояс";
+
     public static final String DONATE_STARS = "Звездами Telegram";
     public static final String DONATE_CUSTOM = "Своя сумма";
 

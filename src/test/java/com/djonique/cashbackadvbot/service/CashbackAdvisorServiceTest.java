@@ -1,11 +1,10 @@
 package com.djonique.cashbackadvbot.service;
 
-import com.djonique.cashbackadvbot.domain.*;
+import com.djonique.cashbackadvbot.domain.Category;
+import com.djonique.cashbackadvbot.domain.Store;
 import com.djonique.cashbackadvbot.dto.ActiveSelectionDto;
+import com.djonique.cashbackadvbot.dto.BankCategoryKey;
 import com.djonique.cashbackadvbot.dto.RecommendationDto;
-import com.djonique.cashbackadvbot.repository.BankCategoryMccRepository;
-import com.djonique.cashbackadvbot.repository.BankExcludedMccRepository;
-import com.djonique.cashbackadvbot.repository.CategoryRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -30,16 +29,10 @@ class CashbackAdvisorServiceTest {
     private SelectionService selectionService;
 
     @Mock
-    private BankCategoryMccRepository bankCategoryMccRepository;
-
-    @Mock
-    private CategoryRepository categoryRepository;
-
-    @Mock
     private StoreCatalogService storeCatalogService;
 
     @Mock
-    private BankExcludedMccRepository bankExcludedMccRepository;
+    private StaticCatalogService staticCatalogService;
 
     @InjectMocks
     private CashbackAdvisorService service;
@@ -48,9 +41,9 @@ class CashbackAdvisorServiceTest {
     void shouldNotRecommend_whenMccBelongsToAnotherBank() {
         when(selectionService.getActiveSelections(1L))
                 .thenReturn(List.of(selection(1L, 10L, "5")));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of(mccRow(2L, 10L)));
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of(pair(2L, 10L)));
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, MCC);
@@ -62,9 +55,9 @@ class CashbackAdvisorServiceTest {
     void shouldRecommend_whenBankAndCategoryMatch() {
         when(selectionService.getActiveSelections(1L))
                 .thenReturn(List.of(selection(1L, 10L, "5")));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of(mccRow(1L, 10L)));
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of(pair(1L, 10L)));
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, MCC);
@@ -81,9 +74,9 @@ class CashbackAdvisorServiceTest {
     void shouldNotRecommend_whenMccExcludedForBank() {
         when(selectionService.getActiveSelections(1L))
                 .thenReturn(List.of(selection(1L, 10L, "5")));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of(mccRow(1L, 10L)));
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of(pair(1L, 10L)));
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of(1L));
 
         List<RecommendationDto> result = service.recommend(1L, MCC);
@@ -95,9 +88,9 @@ class CashbackAdvisorServiceTest {
     void shouldRecommendAllPurchases_whenMccIsNotExcluded() {
         when(selectionService.getActiveSelections(1L))
                 .thenReturn(List.of(allPurchases(1L, "5")));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of());
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of());
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, MCC);
@@ -114,9 +107,9 @@ class CashbackAdvisorServiceTest {
     void shouldNotRecommendAllPurchases_whenMccExcludedForBank() {
         when(selectionService.getActiveSelections(1L))
                 .thenReturn(List.of(allPurchases(1L, "5")));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of());
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of());
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of(1L));
 
         List<RecommendationDto> result = service.recommend(1L, MCC);
@@ -130,9 +123,9 @@ class CashbackAdvisorServiceTest {
                 .thenReturn(List.of(
                         selection(1L, 10L, "3"),
                         allPurchases(1L, "7")));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of(mccRow(1L, 10L)));
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of(pair(1L, 10L)));
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, MCC);
@@ -153,9 +146,9 @@ class CashbackAdvisorServiceTest {
         store.setMccCode(MCC);
         when(storeCatalogService.findByNameOrAlias(anyString()))
                 .thenReturn(List.of(store));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of());
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of());
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, "пятёрочка");
@@ -174,11 +167,8 @@ class CashbackAdvisorServiceTest {
                         selection(1L, 10L, "3"),
                         selection(2L, 10L, "10"),
                         selection(3L, 10L, "7")));
-        Category category = new Category();
-        category.setId(10L);
-        category.setName("Category10");
-        when(categoryRepository.findByNameOrAlias("category"))
-                .thenReturn(List.of(category));
+        when(staticCatalogService.findCategoryIds("category"))
+                .thenReturn(Set.of(10L));
 
         List<RecommendationDto> result = service.recommend(1L, "category");
 
@@ -193,14 +183,8 @@ class CashbackAdvisorServiceTest {
                 .thenReturn(List.of(
                         selection(1L, 10L, "3"),
                         selection(1L, 20L, "7")));
-        Category first = new Category();
-        first.setId(10L);
-        first.setName("Category10");
-        Category second = new Category();
-        second.setId(20L);
-        second.setName("Category20");
-        when(categoryRepository.findByNameOrAlias("category"))
-                .thenReturn(List.of(first, second));
+        when(staticCatalogService.findCategoryIds("category"))
+                .thenReturn(Set.of(10L, 20L));
 
         List<RecommendationDto> result = service.recommend(1L, "category");
 
@@ -221,9 +205,9 @@ class CashbackAdvisorServiceTest {
         store.setMccCode(MCC);
         when(storeCatalogService.findByNameOrAlias(anyString()))
                 .thenReturn(List.of(store));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of(mccRow(1L, 10L)));
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of(pair(1L, 10L)));
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, "пятёрочка");
@@ -250,11 +234,9 @@ class CashbackAdvisorServiceTest {
         store.setCategory(taxi);
         when(storeCatalogService.findByNameOrAlias(anyString()))
                 .thenReturn(List.of(store));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of("3990")))
-                .thenReturn(List.of(
-                        mccRow("3990", 1L, 10L),
-                        mccRow("3990", 1L, 20L)));
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of("3990")))
+        when(staticCatalogService.findPairsByMccCodes(Set.of("3990")))
+                .thenReturn(Set.of(pair(1L, 10L), pair(1L, 20L)));
+        when(staticCatalogService.findExcludedBankIds(Set.of("3990")))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, "яндекс такси");
@@ -279,9 +261,9 @@ class CashbackAdvisorServiceTest {
         store.setCategory(storeCategory);
         when(storeCatalogService.findByNameOrAlias(anyString()))
                 .thenReturn(List.of(store));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of(MCC)))
-                .thenReturn(List.of());
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of(MCC)))
+        when(staticCatalogService.findPairsByMccCodes(Set.of(MCC)))
+                .thenReturn(Set.of());
+        when(staticCatalogService.findExcludedBankIds(Set.of(MCC)))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, "пятёрочка");
@@ -295,13 +277,10 @@ class CashbackAdvisorServiceTest {
                 .thenReturn(List.of(
                         selection(1L, 10L, "5"),
                         allPurchases(2L, "1")));
-        Category category = new Category();
-        category.setId(10L);
-        category.setName("Супермаркеты");
         when(storeCatalogService.findByNameOrAlias(anyString()))
                 .thenReturn(List.of());
-        when(categoryRepository.findByNameOrAlias("продукты"))
-                .thenReturn(List.of(category));
+        when(staticCatalogService.findCategoryIds("продукты"))
+                .thenReturn(Set.of(10L));
 
         List<RecommendationDto> result = service.recommend(1L, "продукты");
 
@@ -316,8 +295,8 @@ class CashbackAdvisorServiceTest {
                 .thenReturn(List.of(allPurchases(1L, "5")));
         when(storeCatalogService.findByNameOrAlias(anyString()))
                 .thenReturn(List.of());
-        when(categoryRepository.findByNameOrAlias("ААААААА"))
-                .thenReturn(List.of());
+        when(staticCatalogService.findCategoryIds("ААААААА"))
+                .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, "ААААААА");
 
@@ -325,17 +304,17 @@ class CashbackAdvisorServiceTest {
     }
 
     @Test
-    void shouldPassSpecialCharactersToCategoryQuery() {
+    void shouldPassSpecialCharactersToCategoryLookup() {
         when(selectionService.getActiveSelections(1L))
                 .thenReturn(List.of(selection(1L, 10L, "5")));
         when(storeCatalogService.findByNameOrAlias(anyString()))
                 .thenReturn(List.of());
-        when(categoryRepository.findByNameOrAlias("50%_!"))
-                .thenReturn(List.of());
+        when(staticCatalogService.findCategoryIds("50%_!"))
+                .thenReturn(Set.of());
 
         assertThat(service.recommend(1L, "50%_!")).isEmpty();
 
-        verify(categoryRepository).findByNameOrAlias("50%_!");
+        verify(staticCatalogService).findCategoryIds("50%_!");
     }
 
     @Test
@@ -346,8 +325,8 @@ class CashbackAdvisorServiceTest {
         // «сам» не равен «Самокат», поэтому поиск уходит в категории.
         when(storeCatalogService.findByNameOrAlias("сам"))
                 .thenReturn(List.of());
-        when(categoryRepository.findByNameOrAlias("сам"))
-                .thenReturn(List.of());
+        when(staticCatalogService.findCategoryIds("сам"))
+                .thenReturn(Set.of());
 
         assertThat(service.recommend(1L, "сам")).isEmpty();
     }
@@ -362,9 +341,9 @@ class CashbackAdvisorServiceTest {
         store.setMccCode("5814");
         when(storeCatalogService.findByNameOrAlias(anyString()))
                 .thenReturn(List.of(store));
-        when(bankCategoryMccRepository.findByMccCodeIn(Set.of("5814")))
-                .thenReturn(List.of(mccRow("5814", 1L, 10L)));
-        when(bankExcludedMccRepository.findBankIdsByMccCodes(Set.of("5814")))
+        when(staticCatalogService.findPairsByMccCodes(Set.of("5814")))
+                .thenReturn(Set.of(pair(1L, 10L)));
+        when(staticCatalogService.findExcludedBankIds(Set.of("5814")))
                 .thenReturn(Set.of());
 
         List<RecommendationDto> result = service.recommend(1L, "ПАПА ДЖОНС");
@@ -374,6 +353,10 @@ class CashbackAdvisorServiceTest {
                     assertThat(recommendation.bankName()).isEqualTo("Bank1");
                     assertThat(recommendation.percent()).isEqualByComparingTo("5");
                 });
+    }
+
+    private BankCategoryKey pair(Long bankId, Long categoryId) {
+        return new BankCategoryKey(bankId, categoryId);
     }
 
     private ActiveSelectionDto selection(Long bankId, Long categoryId, String percent) {
@@ -394,28 +377,5 @@ class CashbackAdvisorServiceTest {
                 "all_purchases",
                 "Все покупки",
                 new BigDecimal(percent));
-    }
-
-    private BankCategoryMcc mccRow(Long bankId, Long categoryId) {
-        return mccRow(MCC, bankId, categoryId);
-    }
-
-    private BankCategoryMcc mccRow(String mccCode, Long bankId, Long categoryId) {
-        Bank bank = new Bank();
-        bank.setId(bankId);
-        bank.setName("Bank" + bankId);
-
-        Category category = new Category();
-        category.setId(categoryId);
-        category.setName("Category" + categoryId);
-
-        BankCategory bankCategory = new BankCategory();
-        bankCategory.setBank(bank);
-        bankCategory.setCategory(category);
-
-        BankCategoryMcc mcc = new BankCategoryMcc();
-        mcc.setBankCategory(bankCategory);
-        mcc.setMccCode(mccCode);
-        return mcc;
     }
 }

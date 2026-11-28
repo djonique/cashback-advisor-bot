@@ -23,7 +23,8 @@ spring:
     locations: classpath:db/migration
 
   # Задачи по расписанию не должны блокировать друг друга:
-  # рассылки 1-го числа, фолбэк платежей, просрочка счетов и обновление каталога.
+  # рассылка 1-го числа, догоняющая отправка, обновление каталога магазинов
+  # и фолбэк платежей.
   task:
     scheduling:
       pool:
@@ -45,6 +46,9 @@ app:
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN}
     bot-username: ${TELEGRAM_BOT_USERNAME:CashbackAdvBot}
+    # HTTPS-адрес страницы Mini App для автоопределения часового пояса.
+    # Пусто — кнопка скрыта, пользователь выбирает город вручную.
+    mini-app-url: ${MINI_APP_URL:}
     payments:
       provider-token: ${TELEGRAM_PAYMENTS_TOKEN}
     # Отключите в тестах, чтобы не регистрировать бота в TelegramBotsApi.

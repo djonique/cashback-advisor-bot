@@ -41,8 +41,7 @@ public class MySelectionsHandler {
     private final CallbackSupport callbackSupport;
     private final SelectionService selectionService;
 
-    public void show(CallbackQuery callbackQuery) {
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
+    public void show(CallbackQuery callbackQuery, UserRef user) {
         if (user == null) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);
             return;

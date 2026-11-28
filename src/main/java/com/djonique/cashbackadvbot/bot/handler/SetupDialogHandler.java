@@ -53,7 +53,7 @@ public class SetupDialogHandler {
         if (bankCatalogService.isBankMissing(context.bankId())) {
             log.warn("Банк из контекста не найден: bankId={}", context.bankId());
             userStateService.clearState(user.id());
-            reply(user, callbackQuery, BANK_NOT_FOUND_TEXT, keyboardFactory.getMainMenuKeyboard());
+            reply(user, callbackQuery, BANK_NOT_FOUND_TEXT, keyboardFactory.getMainMenuKeyboard(user));
             return;
         }
 
@@ -87,7 +87,7 @@ public class SetupDialogHandler {
             log.warn("Ввод процента без активного контекста: userId={}", user.id());
             userStateService.clearState(user.id());
             botSender.send(user.telegramChatId(), STALE_SESSION_TEXT,
-                    keyboardFactory.getMainMenuKeyboard());
+                    keyboardFactory.getMainMenuKeyboard(user));
             return;
         }
 
@@ -145,7 +145,7 @@ public class SetupDialogHandler {
             log.warn("Завершение настройки без банка: userId={}", user.id());
             userStateService.clearState(user.id());
             botSender.send(user.telegramChatId(), STALE_SESSION_TEXT,
-                    keyboardFactory.getMainMenuKeyboard());
+                    keyboardFactory.getMainMenuKeyboard(user));
             return;
         }
 
@@ -163,7 +163,7 @@ public class SetupDialogHandler {
                     user.id(), selectedCategoryIds.size(), inputs.size());
             userStateService.clearState(user.id());
             botSender.send(user.telegramChatId(), SAVE_ERROR_TEXT,
-                    keyboardFactory.getMainMenuKeyboard());
+                    keyboardFactory.getMainMenuKeyboard(user));
             return;
         }
 
@@ -173,7 +173,7 @@ public class SetupDialogHandler {
             log.warn("Некорректная настройка: userId={}, причина={}", user.id(), e.getMessage());
             userStateService.clearState(user.id());
             botSender.send(user.telegramChatId(), "Ошибка: " + e.getMessage(),
-                    keyboardFactory.getMainMenuKeyboard());
+                    keyboardFactory.getMainMenuKeyboard(user));
             return;
         } catch (DataIntegrityViolationException e) {
             log.warn("Конфликт при сохранении настроек: userId={}, bankId={}",
@@ -181,7 +181,7 @@ public class SetupDialogHandler {
             userStateService.clearState(user.id());
             botSender.send(user.telegramChatId(),
                     "Настройки изменились в другом сообщении, начните заново",
-                    keyboardFactory.getMainMenuKeyboard());
+                    keyboardFactory.getMainMenuKeyboard(user));
             return;
         }
 
@@ -189,7 +189,7 @@ public class SetupDialogHandler {
 
         log.info("Настройки сохранены: userId={}, bankId={}, категорий={}",
                 user.id(), context.bankId(), inputs.size());
-        botSender.send(user.telegramChatId(), SAVED_TEXT, keyboardFactory.getMainMenuKeyboard());
+        botSender.send(user.telegramChatId(), SAVED_TEXT, keyboardFactory.getMainMenuKeyboard(user));
     }
 
     private SelectionContext applyPercent(SelectionContext current, BigDecimal percent) {

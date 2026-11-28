@@ -2,10 +2,8 @@ package com.djonique.cashbackadvbot.service;
 
 import com.djonique.cashbackadvbot.domain.*;
 import com.djonique.cashbackadvbot.dto.ActiveSelectionDto;
-import com.djonique.cashbackadvbot.dto.BankCategoryKey;
 import com.djonique.cashbackadvbot.dto.SelectionInput;
 import com.djonique.cashbackadvbot.exception.ValidationException;
-import com.djonique.cashbackadvbot.repository.BankCategoryRepository;
 import com.djonique.cashbackadvbot.repository.UserBankSelectionRepository;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -13,45 +11,36 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.YearMonth;
-import java.time.ZoneId;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class SelectionService {
 
-    private static final ZoneId MOSCOW_ZONE = ZoneId.of("Europe/Moscow");
-
     private final UserBankSelectionRepository userBankSelectionRepository;
-    private final BankCategoryRepository bankCategoryRepository;
+    private final BankCatalogService bankCatalogService;
     private final EntityManager entityManager;
+    private final TimeZoneService timeZoneService;
 
     @Transactional(readOnly = true)
     public List<ActiveSelectionDto> getActiveSelections(Long userId) {
-        String yearMonth = currentYearMonth();
-        List<UserBankSelection> selections =
-                userBankSelectionRepository.findAllByUserIdAndYearMonth(userId, yearMonth);
-        Map<BankCategoryKey, String> localNames = loadLocalCategoryNames(selections);
-
-        return selections.stream()
-                .map(selection -> toDto(selection, localNames))
+        String yearMonth = timeZoneService.currentMonth(userId);
+        return userBankSelectionRepository.findAllByUserIdAndYearMonth(userId, yearMonth).stream()
+                .map(this::toDto)
                 .toList();
     }
 
     @Transactional
     public void replaceSelection(Long userId, Long bankId, List<SelectionInput> items) {
-        String yearMonth = currentYearMonth();
+        String yearMonth = timeZoneService.currentMonth(userId);
         List<SelectionInput> safeItems = items == null ? List.of() : items;
 
         safeItems.forEach(this::validatePercent);
 
         if (!safeItems.isEmpty()) {
-            Set<Long> allowedCategoryIds = bankCategoryRepository.findCategoryIdsByBankId(bankId);
+            Set<Long> allowedCategoryIds = bankCatalogService.categoryIdsOfBank(bankId);
             safeItems.forEach(item -> validateCategoryBelongsToBank(item, allowedCategoryIds));
         }
 
@@ -71,37 +60,13 @@ public class SelectionService {
         userBankSelectionRepository.saveAll(selections);
     }
 
-    private Map<BankCategoryKey, String> loadLocalCategoryNames(List<UserBankSelection> selections) {
-        Map<Long, Set<Long>> categoryIdsByBank = selections.stream()
-                .collect(Collectors.groupingBy(
-                        selection -> selection.getBank().getId(),
-                        Collectors.mapping(
-                                selection -> selection.getCategory().getId(),
-                                Collectors.toSet())));
-        if (categoryIdsByBank.isEmpty()) {
-            return Map.of();
-        }
-
-        return bankCategoryRepository.findAllByBankIdIn(categoryIdsByBank.keySet()).stream()
-                .filter(bankCategory -> {
-                    Set<Long> categoryIds = categoryIdsByBank.get(bankCategory.getBank().getId());
-                    return categoryIds != null
-                            && categoryIds.contains(bankCategory.getCategory().getId());
-                })
-                .collect(Collectors.toMap(
-                        bankCategory -> new BankCategoryKey(
-                                bankCategory.getBank().getId(),
-                                bankCategory.getCategory().getId()),
-                        BankCategory::getDisplayName,
-                        (first, second) -> first));
-    }
-
-    private ActiveSelectionDto toDto(UserBankSelection selection, Map<BankCategoryKey, String> localNames) {
+    private ActiveSelectionDto toDto(UserBankSelection selection) {
         Bank bank = selection.getBank();
         Category category = selection.getCategory();
-        String categoryName = localNames.getOrDefault(
-                new BankCategoryKey(bank.getId(), category.getId()),
-                category.getName());
+        // Локальное название берём из кэша справочника банков, без запроса в bank_category.
+        String categoryName = bankCatalogService
+                .findLocalCategoryName(bank.getId(), category.getId())
+                .orElse(category.getName());
         return new ActiveSelectionDto(
                 bank.getId(),
                 bank.getName(),
@@ -131,9 +96,5 @@ public class SelectionService {
         if (!allowedCategoryIds.contains(item.categoryId())) {
             throw new ValidationException("Категория не принадлежит выбранному банку");
         }
-    }
-
-    private String currentYearMonth() {
-        return YearMonth.now(MOSCOW_ZONE).toString();
     }
 }

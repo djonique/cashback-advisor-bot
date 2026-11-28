@@ -2,11 +2,9 @@ package com.djonique.cashbackadvbot.service;
 
 import com.djonique.cashbackadvbot.domain.Store;
 import com.djonique.cashbackadvbot.repository.StoreRepository;
-import com.djonique.cashbackadvbot.util.LogUtils;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -22,17 +20,15 @@ import java.util.Map;
  * в памяти: поиск по названию и алиасам становится O(1) вместо полного
  * сканирования таблицы на каждый запрос пользователя.
  *
- * Кэш неизменяемый: при обновлении строится новый Map и атомарно
- * подменяется ссылка, поэтому читатели никогда не видят «полусобранный» кэш
- * и не требуют блокировок.
+ * Кэш неизменяемый: снимок строится при старте, а ссылка на него
+ * подменяется атомарно, поэтому читатели никогда не видят «полусобранный»
+ * кэш и не требуют блокировок.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class StoreCatalogService {
 
-    // Обновление раз в час: за это время справочник меняется в лучшем случае вручную.
-    private static final long REFRESH_RATE_MS = 3_600_000L;
     private static final String ALIAS_SEPARATOR = ",";
 
     private final StoreRepository storeRepository;
@@ -47,22 +43,6 @@ public class StoreCatalogService {
     void loadOnStartup() {
         reload();
         log.info("Каталог магазинов загружен при старте: {} записей", catalog.storeCount());
-    }
-
-    /*
-     * Требование из ревью: обновлять кэш раз в час, если магазины добавили в БД.
-     * Ошибку обновления логируем и оставляем прошлый снимок — поиск продолжает
-     * работать на старых данных вместо падения.
-     */
-    @Scheduled(fixedRate = REFRESH_RATE_MS, initialDelay = REFRESH_RATE_MS)
-    public void refresh() {
-        try {
-            reload();
-            log.info("Каталог магазинов обновлён: {} записей", catalog.storeCount());
-        } catch (RuntimeException e) {
-            log.error("Не удалось обновить каталог магазинов, работаем на прошлом снимке: {}",
-                    LogUtils.sanitize(e));
-        }
     }
 
     /*

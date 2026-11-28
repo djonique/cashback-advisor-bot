@@ -13,6 +13,7 @@ import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
@@ -32,6 +33,29 @@ public class TelegramMessageSender implements BotSender {
     @Override
     public boolean send(Long chatId, String text, InlineKeyboardMarkup keyboard) {
         return sendAndGetMessage(chatId, text, keyboard) != null;
+    }
+
+    /*
+     * Рассылка должна отличать «пользователь заблокировал бота» (403)
+     * от временной ошибки: первого больше не выбираем, второго — повторяем
+     * в следующий тик.
+     */
+    @Override
+    public SendOutcome sendOutcome(Long chatId, String text, InlineKeyboardMarkup keyboard) {
+        SendMessage message = buildMessage(chatId, text, keyboard);
+        try {
+            telegramApiExecutor.executeWithRetry(sender(), s -> s.execute(message));
+            return SendOutcome.SENT;
+        } catch (TelegramApiException e) {
+            if (isBlocked(e)) {
+                log.info("Пользователь заблокировал бота: chatId={}",
+                        LogUtils.maskChatId(chatId));
+                return SendOutcome.BLOCKED;
+            }
+            log.error("Не удалось отправить сообщение chatId={}: {}",
+                    LogUtils.maskChatId(chatId), LogUtils.sanitize(e));
+            return SendOutcome.FAILED;
+        }
     }
 
     @Override
@@ -54,12 +78,7 @@ public class TelegramMessageSender implements BotSender {
     private Message sendAndGetMessage(Long chatId,
                                       String text,
                                       InlineKeyboardMarkup keyboard) {
-        SendMessage message = new SendMessage();
-        message.setChatId(chatId);
-        message.setText(text);
-        if (keyboard != null) {
-            message.setReplyMarkup(keyboard);
-        }
+        SendMessage message = buildMessage(chatId, text, keyboard);
         try {
             return telegramApiExecutor.executeWithRetry(sender(), s -> s.execute(message));
         } catch (TelegramApiException e) {
@@ -67,6 +86,21 @@ public class TelegramMessageSender implements BotSender {
                     LogUtils.maskChatId(chatId), LogUtils.sanitize(e));
             return null;
         }
+    }
+
+    private SendMessage buildMessage(Long chatId, String text, InlineKeyboardMarkup keyboard) {
+        SendMessage message = new SendMessage();
+        message.setChatId(chatId);
+        message.setText(text);
+        if (keyboard != null) {
+            message.setReplyMarkup(keyboard);
+        }
+        return message;
+    }
+
+    private boolean isBlocked(TelegramApiException e) {
+        return e instanceof TelegramApiRequestException request
+                && Integer.valueOf(403).equals(request.getErrorCode());
     }
 
     @Override

@@ -6,13 +6,9 @@ import com.djonique.cashbackadvbot.domain.Store;
 import com.djonique.cashbackadvbot.dto.ActiveSelectionDto;
 import com.djonique.cashbackadvbot.dto.BankCategoryKey;
 import com.djonique.cashbackadvbot.dto.RecommendationDto;
-import com.djonique.cashbackadvbot.repository.BankCategoryMccRepository;
-import com.djonique.cashbackadvbot.repository.BankExcludedMccRepository;
-import com.djonique.cashbackadvbot.repository.CategoryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -25,12 +21,9 @@ public class CashbackAdvisorService {
     private static final String ALL_PURCHASES_SLUG = "all_purchases";
 
     private final SelectionService selectionService;
-    private final BankCategoryMccRepository bankCategoryMccRepository;
-    private final CategoryRepository categoryRepository;
     private final StoreCatalogService storeCatalogService;
-    private final BankExcludedMccRepository bankExcludedMccRepository;
+    private final StaticCatalogService staticCatalogService;
 
-    @Transactional(readOnly = true)
     public List<RecommendationDto> recommend(Long userId, String input) {
         if (input == null || input.isBlank()) {
             return List.of();
@@ -92,10 +85,8 @@ public class CashbackAdvisorService {
             return targetByMccCodes(mccCodes, storeCategoryIds);
         }
 
-        Set<Long> categoryIds = categoryRepository.findByNameOrAlias(input).stream()
-                .map(Category::getId)
-                .collect(Collectors.toSet());
-        return new SearchTarget(categoryIds, Set.of(), false, Set.of());
+        return new SearchTarget(staticCatalogService.findCategoryIds(input),
+                Set.of(), false, Set.of());
     }
 
     private SearchTarget targetByMccCodes(Set<String> mccCodes, Set<Long> categoryFilter) {
@@ -103,14 +94,11 @@ public class CashbackAdvisorService {
             return new SearchTarget(Set.of(), Set.of(), true, Set.of());
         }
 
-        Set<Long> excludedBankIds = bankExcludedMccRepository.findBankIdsByMccCodes(mccCodes);
-        Set<BankCategoryKey> allowedPairs = bankCategoryMccRepository.findByMccCodeIn(mccCodes).stream()
-                .filter(mcc -> !excludedBankIds.contains(mcc.getBankCategory().getBank().getId()))
-                .filter(mcc -> categoryFilter.isEmpty()
-                        || categoryFilter.contains(mcc.getBankCategory().getCategory().getId()))
-                .map(mcc -> new BankCategoryKey(
-                        mcc.getBankCategory().getBank().getId(),
-                        mcc.getBankCategory().getCategory().getId()))
+        Set<Long> excludedBankIds = staticCatalogService.findExcludedBankIds(mccCodes);
+        Set<BankCategoryKey> allowedPairs = staticCatalogService.findPairsByMccCodes(mccCodes).stream()
+                .filter(pair -> !excludedBankIds.contains(pair.bankId()))
+                .filter(pair -> categoryFilter.isEmpty()
+                        || categoryFilter.contains(pair.categoryId()))
                 .collect(Collectors.toSet());
         return new SearchTarget(Set.of(), allowedPairs, true, excludedBankIds);
     }

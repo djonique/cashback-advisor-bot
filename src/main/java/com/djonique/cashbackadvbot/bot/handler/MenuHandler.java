@@ -5,7 +5,7 @@ import com.djonique.cashbackadvbot.bot.BotSender;
 import com.djonique.cashbackadvbot.bot.CallbackData;
 import com.djonique.cashbackadvbot.dto.UserRef;
 import com.djonique.cashbackadvbot.service.UserService;
-import com.djonique.cashbackadvbot.service.UserStateService;
+import com.djonique.cashbackadvbot.util.LogUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -13,8 +13,11 @@ import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 
 /*
  * Единая точка входа для команд и callback-кнопок.
- * Роутер только выбирает хендлер и очищает FSM-состояние;
+ * Роутер только выбирает хендлер и сбрасывает FSM-состояние;
  * вся бизнес-логика живёт в специализированных классах.
+ *
+ * Пользователь резолвится здесь один раз на update: раньше каждый хендлер
+ * повторял upsert, и на одно нажатие кнопки уходило два запроса в app_user.
  */
 @Component
 @RequiredArgsConstructor
@@ -22,9 +25,9 @@ import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 public class MenuHandler {
 
     private static final String INVALID_CALLBACK_TEXT = "Некорректный запрос";
+    private static final String CALLBACK_ERROR_TEXT = "Произошла ошибка, попробуйте позже";
 
     private final UserService userService;
-    private final UserStateService userStateService;
     private final BotSender botSender;
     private final CallbackSupport callbackSupport;
     private final NavigationHandler navigationHandler;
@@ -33,10 +36,11 @@ public class MenuHandler {
     private final MySelectionsHandler mySelectionsHandler;
     private final CardSearchHandler cardSearchHandler;
     private final SetupHandler setupHandler;
+    private final SettingsHandler settingsHandler;
 
     public void handleCommand(String command, Long chatId, String username) {
         UserRef user = userService.findOrCreate(chatId, username);
-        clearStateAndDeletePrompt(user, chatId);
+        donationHandler.clearStateAndDeletePrompt(user, chatId);
         switch (command) {
             case "start" -> navigationHandler.sendStart(chatId, user);
             case "menu" -> navigationHandler.sendMenu(chatId, user);
@@ -49,6 +53,22 @@ public class MenuHandler {
     }
 
     public void handleCallback(CallbackQuery callbackQuery) {
+        try {
+            routeCallback(callbackQuery);
+        } catch (RuntimeException e) {
+            /*
+             * Telegram ждёт ответ на callback: без answerCallback у клиента
+             * висит «крутилка», а пользователь жмёт кнопку повторно.
+             * Ошибку логируем и всегда закрываем callback.
+             */
+            log.error("Ошибка обработки callback id={}: {}",
+                    callbackQuery.getId(), LogUtils.sanitize(e));
+            log.debug("Детали ошибки callback id={}", callbackQuery.getId(), e);
+            botSender.answerCallback(callbackQuery.getId(), CALLBACK_ERROR_TEXT);
+        }
+    }
+
+    private void routeCallback(CallbackQuery callbackQuery) {
         String data = callbackQuery.getData();
         if (data == null) {
             log.warn("Callback без data: id={}", callbackQuery.getId());
@@ -56,68 +76,64 @@ public class MenuHandler {
             return;
         }
 
+        UserRef user = callbackSupport.resolveUser(callbackQuery);
+        Long chatId = callbackSupport.getChatId(callbackQuery);
+
         // Состояние настройки сохраняют только шаги самого мастера.
         if (!isSetupCallback(data)) {
-            clearStateAndDeletePrompt(callbackQuery);
+            donationHandler.clearStateAndDeletePrompt(user, chatId);
         }
 
         switch (data) {
-            case CallbackData.MENU_MAIN -> navigationHandler.showMainMenu(callbackQuery);
-            case CallbackData.MENU_CHOOSE -> cardSearchHandler.handleChoose(callbackQuery);
-            case CallbackData.CARD_MENU -> cardSearchHandler.handleMenu(callbackQuery);
-            case CallbackData.CARD_BY_CATEGORY -> cardSearchHandler.handleCardByCategory(callbackQuery);
-            case CallbackData.CARD_BY_MCC -> cardSearchHandler.handleCardByMcc(callbackQuery);
-            case CallbackData.CARD_BY_STORE -> cardSearchHandler.handleCardByStore(callbackQuery);
-            case CallbackData.MENU_SETUP -> setupHandler.handleSetup(callbackQuery);
-            case CallbackData.MENU_MY_SELECTIONS -> mySelectionsHandler.show(callbackQuery);
-            case CallbackData.SETUP_DONE -> setupHandler.handleDone(callbackQuery);
+            case CallbackData.MENU_MAIN -> navigationHandler.showMainMenu(callbackQuery, user);
+            case CallbackData.MENU_CHOOSE -> cardSearchHandler.handleChoose(callbackQuery, user);
+            case CallbackData.CARD_MENU -> cardSearchHandler.handleMenu(callbackQuery, user);
+            case CallbackData.CARD_BY_CATEGORY -> cardSearchHandler.handleCardByCategory(callbackQuery, user);
+            case CallbackData.CARD_BY_MCC -> cardSearchHandler.handleCardByMcc(callbackQuery, user);
+            case CallbackData.CARD_BY_STORE -> cardSearchHandler.handleCardByStore(callbackQuery, user);
+            case CallbackData.MENU_SETUP -> setupHandler.handleSetup(callbackQuery, user);
+            case CallbackData.MENU_MY_SELECTIONS -> mySelectionsHandler.show(callbackQuery, user);
+            case CallbackData.SETUP_DONE -> setupHandler.handleDone(callbackQuery, user);
+            case CallbackData.NOTIFY_TOGGLE -> settingsHandler.toggleNotifications(callbackQuery, user);
+            case CallbackData.ZONE_MENU -> settingsHandler.showTimeZones(callbackQuery, user);
             case CallbackData.MENU_NEW_CARD -> newCardHandler.showMenu(callbackQuery);
             case CallbackData.MENU_SUPPORT -> donationHandler.showMenu(callbackQuery);
             case CallbackData.DONATE_STARS -> donationHandler.showStarsMenu(callbackQuery);
             case CallbackData.SUPPORT_100,
-                 CallbackData.SUPPORT_250,
+                 CallbackData.SUPPORT_299,
                  CallbackData.SUPPORT_500 -> donationHandler.handleFixedDonation(callbackQuery, data);
-            case CallbackData.SUPPORT_CUSTOM -> donationHandler.handleCustomDonation(callbackQuery);
+            case CallbackData.SUPPORT_CUSTOM -> donationHandler.handleCustomDonation(callbackQuery, user);
             case CallbackData.MENU_HELP -> navigationHandler.showHelpMenu(callbackQuery);
             case CallbackData.HELP_GENERAL, CallbackData.HELP_SETUP, CallbackData.HELP_STORE,
                  CallbackData.HELP_CATEGORY, CallbackData.HELP_MCC ->
                     navigationHandler.showHelpSection(callbackQuery, data);
-            default -> handlePrefixedCallback(data, callbackQuery);
+            default -> handlePrefixedCallback(data, callbackQuery, user);
         }
     }
 
     private boolean isSetupCallback(String data) {
         return data.equals(CallbackData.SETUP_DONE)
+                || data.equals(CallbackData.NOTIFY_TOGGLE)
+                || data.equals(CallbackData.ZONE_MENU)
+                || data.startsWith(CallbackData.ZONE_SET_PREFIX)
                 || data.startsWith(CallbackData.SETUP_BANK_PREFIX)
                 || data.startsWith(CallbackData.SETUP_TOGGLE_PREFIX);
     }
 
-    private void handlePrefixedCallback(String data, CallbackQuery callbackQuery) {
+    private void handlePrefixedCallback(String data, CallbackQuery callbackQuery, UserRef user) {
         if (data.startsWith(CallbackData.DONATE_STAR_PREFIX)) {
             donationHandler.handleStarsDonation(callbackQuery, data);
         } else if (data.startsWith(CallbackData.NEW_CARD_PREFIX)) {
             newCardHandler.handleBankSelected(callbackQuery, data);
         } else if (data.startsWith(CallbackData.SETUP_BANK_PREFIX)) {
-            setupHandler.handleBankSelected(data, callbackQuery);
+            setupHandler.handleBankSelected(data, callbackQuery, user);
         } else if (data.startsWith(CallbackData.SETUP_TOGGLE_PREFIX)) {
-            setupHandler.handleCategoryToggle(data, callbackQuery);
+            setupHandler.handleCategoryToggle(data, callbackQuery, user);
+        } else if (data.startsWith(CallbackData.ZONE_SET_PREFIX)) {
+            settingsHandler.selectTimeZone(data, callbackQuery, user);
         } else {
             log.warn("Неизвестный callback: {}", data);
             botSender.answerCallback(callbackQuery.getId(), BotMessages.STALE_BUTTON);
         }
-    }
-
-    private void clearStateAndDeletePrompt(CallbackQuery callbackQuery) {
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
-        Long chatId = callbackSupport.getChatId(callbackQuery);
-        if (user == null || chatId == null) {
-            return;
-        }
-        clearStateAndDeletePrompt(user, chatId);
-    }
-
-    private void clearStateAndDeletePrompt(UserRef user, Long chatId) {
-        donationHandler.deletePromptIfAny(user, chatId);
-        userStateService.clearState(user.id());
     }
 }

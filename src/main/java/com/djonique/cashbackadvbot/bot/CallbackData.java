@@ -19,12 +19,16 @@ public final class CallbackData {
     public static final String SETUP_TOGGLE_PREFIX = "setup:toggle:";
     public static final String SETUP_DONE = "setup:done";
 
+    public static final String NOTIFY_TOGGLE = "notify:toggle";
+    public static final String ZONE_MENU = "zone:menu";
+    public static final String ZONE_SET_PREFIX = "zone:set:";
+
     public static final String NEW_CARD_PREFIX = "new_card:";
 
     public static final String DONATE_STARS = "donate:stars";
     public static final String DONATE_STAR_PREFIX = "donate:star:";
     public static final String SUPPORT_100 = "support:100";
-    public static final String SUPPORT_250 = "support:250";
+    public static final String SUPPORT_299 = "support:299";
     public static final String SUPPORT_500 = "support:500";
     public static final String SUPPORT_CUSTOM = "support:custom";
 

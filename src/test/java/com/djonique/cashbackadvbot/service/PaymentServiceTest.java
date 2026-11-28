@@ -17,6 +17,7 @@ import org.telegram.telegrambots.meta.api.methods.invoices.SendInvoice;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -49,7 +50,8 @@ class PaymentServiceTest {
                 paymentRepository,
                 paymentInvoiceRepository,
                 userService,
-                new TelegramApiExecutor());
+                new TelegramApiExecutor(),
+                Clock.systemUTC());
     }
 
     @Test
@@ -65,9 +67,10 @@ class PaymentServiceTest {
         SendInvoice invoice = captor.getValue();
         assertThat(invoice.getChatId()).isEqualTo("123");
         assertThat(invoice.getTitle()).isEqualTo("Донат");
-        assertThat(invoice.getDescription()).isEqualTo("Поддержка проекта «Кешбэк Помощник»");
+        assertThat(invoice.getDescription()).isEqualTo("Поддержка проекта «Кешбэк Советник»");
         assertThat(invoice.getCurrency()).isEqualTo("XTR");
-        assertThat(invoice.getProviderToken()).isEqualTo("xtr");
+        // Для XTR provider_token обязан быть пустым, иначе Telegram отвечает 400.
+        assertThat(invoice.getProviderToken()).isEmpty();
         assertThat(invoice.getPayload()).isNotBlank();
         assertThat(invoice.getPrices()).singleElement()
                 .satisfies(price -> {
@@ -89,7 +92,7 @@ class PaymentServiceTest {
         SendInvoice invoice = captor.getValue();
         assertThat(invoice.getChatId()).isEqualTo("123");
         assertThat(invoice.getTitle()).isEqualTo("Донат 100 руб");
-        assertThat(invoice.getDescription()).isEqualTo("Поддержка проекта «Кешбэк Помощник»");
+        assertThat(invoice.getDescription()).isEqualTo("Поддержка проекта «Кешбэк Советник»");
         assertThat(invoice.getCurrency()).isEqualTo("RUB");
         assertThat(invoice.getProviderToken()).isEqualTo("live-provider-token");
         assertThat(invoice.getPayload()).isNotBlank();
@@ -147,6 +150,24 @@ class PaymentServiceTest {
     }
 
     @Test
+    void shouldRejectPrecheckout_whenInvoiceIsOlderThan24Hours() {
+        when(paymentInvoiceRepository.findByPayload("payload-old"))
+                .thenReturn(java.util.Optional.of(
+                        invoice("payload-old", Instant.now().minus(Duration.ofHours(25)))));
+
+        assertThat(paymentService.validatePreCheckout("payload-old", 10_000, "RUB", 123L)).isFalse();
+    }
+
+    @Test
+    void shouldAcceptPrecheckout_whenInvoiceIsFresh() {
+        when(paymentInvoiceRepository.findByPayload("payload-fresh"))
+                .thenReturn(java.util.Optional.of(
+                        invoice("payload-fresh", Instant.now().minus(Duration.ofHours(1)))));
+
+        assertThat(paymentService.validatePreCheckout("payload-fresh", 10_000, "RUB", 123L)).isTrue();
+    }
+
+    @Test
     void shouldMarkInvoicePaid_whenPaymentRegisteredFirstTime() {
         when(paymentRepository.insertIfAbsent(
                 1L, "tg-charge", "provider-charge", "payload-1", 10_000L, "RUB"))
@@ -187,7 +208,8 @@ class PaymentServiceTest {
         inbox.setCurrency("RUB");
         inbox.setInvoicePayload("payload-1");
 
-        when(userService.findOrCreate(123L, "john")).thenReturn(new UserRef(1L, 123L));
+        when(userService.findOrCreate(123L, "john"))
+                .thenReturn(new UserRef(1L, 123L, "Europe/Moscow", true));
         when(paymentRepository.insertIfAbsent(
                 1L, "tg-charge", "provider-charge", "payload-1", 10_000L, "RUB"))
                 .thenReturn(1);
@@ -199,25 +221,6 @@ class PaymentServiceTest {
                 eq(PaymentInvoice.STATUS_CREATED), any());
     }
 
-    @Test
-    void shouldExpireCreatedInvoicesOlderThan24Hours() {
-        when(paymentInvoiceRepository.expireCreatedBefore(
-                any(Instant.class), eq(PaymentInvoice.STATUS_EXPIRED),
-                eq(PaymentInvoice.STATUS_CREATED))).thenReturn(3);
-
-        paymentService.expireStaleInvoices();
-
-        ArgumentCaptor<Instant> threshold = ArgumentCaptor.forClass(Instant.class);
-        verify(paymentInvoiceRepository).expireCreatedBefore(
-                threshold.capture(), eq(PaymentInvoice.STATUS_EXPIRED),
-                eq(PaymentInvoice.STATUS_CREATED));
-
-        Instant now = Instant.now();
-        assertThat(threshold.getValue())
-                .isAfter(now.minus(Duration.ofHours(24)).minusSeconds(5))
-                .isBefore(now.minus(Duration.ofHours(24)).plusSeconds(5));
-    }
-
     private void stubSavedInvoice() {
         when(paymentInvoiceRepository.save(any(PaymentInvoice.class)))
                 .thenAnswer(invocation -> {
@@ -225,5 +228,16 @@ class PaymentServiceTest {
                     invoice.setId(42L);
                     return invoice;
                 });
+    }
+
+    private PaymentInvoice invoice(String payload, Instant createdAt) {
+        PaymentInvoice invoice = new PaymentInvoice();
+        invoice.setPayload(payload);
+        invoice.setTelegramChatId(123L);
+        invoice.setAmount(10_000L);
+        invoice.setCurrency("RUB");
+        invoice.setStatus(PaymentInvoice.STATUS_CREATED);
+        invoice.setCreatedAt(createdAt);
+        return invoice;
     }
 }

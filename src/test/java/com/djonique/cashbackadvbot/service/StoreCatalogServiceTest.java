@@ -69,37 +69,6 @@ class StoreCatalogServiceTest {
     }
 
     @Test
-    void shouldPickUpNewStores_whenCacheRefreshed() {
-        Store first = store("Пятёрочка", null);
-        Store added = store("Магнит", "магнит, magnit");
-        when(storeRepository.findAllWithCategory())
-                .thenReturn(List.of(first))
-                .thenReturn(List.of(first, added));
-
-        service.loadOnStartup();
-        assertThat(service.findByNameOrAlias("магнит")).isEmpty();
-
-        service.refresh();
-
-        assertThat(service.findByNameOrAlias("магнит")).containsExactly(added);
-        // Старые данные тоже остались доступны.
-        assertThat(service.findByNameOrAlias("пятёрочка")).containsExactly(first);
-    }
-
-    @Test
-    void shouldKeepPreviousSnapshot_whenRefreshFails() {
-        Store store = store("Пятёрочка", null);
-        when(storeRepository.findAllWithCategory())
-                .thenReturn(List.of(store))
-                .thenThrow(new RuntimeException("db is down"));
-
-        service.loadOnStartup();
-        service.refresh();
-
-        assertThat(service.findByNameOrAlias("пятёрочка")).containsExactly(store);
-    }
-
-    @Test
     void shouldLoadCatalogOnStartup() {
         when(storeRepository.findAllWithCategory()).thenReturn(List.of());
 

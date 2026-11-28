@@ -1,13 +1,12 @@
 package com.djonique.cashbackadvbot.service;
 
 import com.djonique.cashbackadvbot.bot.state.DialogState;
-import com.djonique.cashbackadvbot.domain.AppUser;
 import com.djonique.cashbackadvbot.domain.UserState;
 import com.djonique.cashbackadvbot.dto.SelectionContext;
 import com.djonique.cashbackadvbot.repository.UserStateRepository;
-import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -19,7 +18,9 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,9 +29,6 @@ class UserStateServiceTest {
 
     @Mock
     private UserStateRepository userStateRepository;
-
-    @Mock
-    private EntityManager entityManager;
 
     @Mock
     private ObjectMapper objectMapper;
@@ -78,19 +76,32 @@ class UserStateServiceTest {
         assertThat(result.bankId()).isEqualTo(2L);
         assertThat(state.getState()).isEqualTo(DialogState.CHOOSING_BANK.name());
         assertThat(state.getContext()).isEqualTo("{\"bankId\":2}");
+        verify(userStateRepository).insertIfAbsent(1L);
         verify(userStateRepository).save(state);
     }
 
     @Test
-    void shouldReferenceUser_whenStateIsCreated() {
-        AppUser user = new AppUser();
-        user.setId(1L);
-        when(userStateRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
-        when(entityManager.getReference(AppUser.class, 1L)).thenReturn(user);
+    void shouldInsertStateRowBeforeLock_whenStateDoesNotExist() {
+        UserState state = new UserState();
+        state.setState(DialogState.IDLE.name());
+        when(userStateRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(state));
 
         userStateService.setState(1L, DialogState.CHOOSING_BANK, null);
 
-        verify(entityManager).getReference(AppUser.class, 1L);
-        verify(userStateRepository).save(any(UserState.class));
+        InOrder order = inOrder(userStateRepository);
+        order.verify(userStateRepository).insertIfAbsent(1L);
+        order.verify(userStateRepository).findByIdForUpdate(1L);
+        verify(userStateRepository).save(state);
+    }
+
+    @Test
+    void shouldFailFast_whenStateRowStillMissingAfterInsert() {
+        when(userStateRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userStateService.setState(1L, DialogState.IDLE, null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("user_state");
+
+        verify(userStateRepository).insertIfAbsent(1L);
     }
 }

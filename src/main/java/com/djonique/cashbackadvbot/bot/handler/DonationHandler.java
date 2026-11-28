@@ -22,8 +22,9 @@ import java.util.Set;
 
 /*
  * Донаты: меню поддержки, звезды Telegram и фиксированные/произвольные суммы.
- * Здесь же живёт служебное сообщение «введите сумму», поэтому очистка
- * этого промпта доступна роутеру через deletePromptIfAny.
+ * Здесь же живёт служебное сообщение «введите сумму», поэтому сброс этого
+ * промпта вместе с FSM-состоянием доступен роутеру через
+ * clearStateAndDeletePrompt.
  */
 @Component
 @RequiredArgsConstructor
@@ -114,15 +115,14 @@ public class DonationHandler {
         botSender.answerCallback(callbackQuery.getId(), null);
     }
 
-    public void handleCustomDonation(CallbackQuery callbackQuery) {
-        UserRef user = callbackSupport.resolveUser(callbackQuery);
+    public void handleCustomDonation(CallbackQuery callbackQuery, UserRef user) {
         Long chatId = callbackSupport.getChatId(callbackQuery);
         if (user == null || chatId == null) {
             botSender.answerCallback(callbackQuery.getId(), CHAT_ERROR_TEXT);
             return;
         }
 
-        deletePromptIfAny(user, chatId);
+        // Роутер уже сбросил состояние и удалил старый промпт перед вызовом.
         Integer promptMessageId = botSender.sendWithMessageId(chatId, DONATION_AMOUNT_PROMPT, null);
         if (promptMessageId == null) {
             botSender.answerCallback(callbackQuery.getId(), SEND_ERROR_TEXT);
@@ -135,14 +135,32 @@ public class DonationHandler {
     }
 
     /*
-     * Удаляет сообщение «введите сумму», если пользователь в этом состоянии.
-     * Вызывается и из роутера при любом другом действии, чтобы промпт не висел.
+     * Полный сброс диалога перед любым действием вне мастера настройки:
+     * одно чтение состояния на callback, DELETE — только если состояние есть.
+     * Живёт здесь, потому что промпт «введите сумму» принадлежит этому классу.
      */
-    public void deletePromptIfAny(UserRef user, Long chatId) {
-        if (userStateService.getState(user.id()) != DialogState.ENTERING_DONATION_AMOUNT) {
+    public void clearStateAndDeletePrompt(UserRef user, Long chatId) {
+        if (user == null) {
             return;
         }
+        DialogState state = userStateService.getState(user.id());
+        if (state == DialogState.IDLE) {
+            return;
+        }
+        if (state == DialogState.ENTERING_DONATION_AMOUNT) {
+            deletePrompt(user, chatId);
+        }
+        userStateService.clearState(user.id());
+    }
 
+    /*
+     * Удаляет служебное сообщение «введите сумму». Вызывается только когда
+     * состояние уже прочитано вызывающим кодом.
+     */
+    private void deletePrompt(UserRef user, Long chatId) {
+        if (chatId == null) {
+            return;
+        }
         try {
             userStateService.getContext(user.id(), DonationPromptContext.class)
                     .map(DonationPromptContext::promptMessageId)

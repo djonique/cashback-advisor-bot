@@ -5,14 +5,16 @@ import com.djonique.cashbackadvbot.dto.BankCategoryDto;
 import com.djonique.cashbackadvbot.dto.BankDto;
 import com.djonique.cashbackadvbot.repository.BankCategoryRepository;
 import com.djonique.cashbackadvbot.repository.BankRepository;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /*
  * Справочники банков и категорий меняются только миграциями Flyway,
@@ -20,52 +22,81 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class BankCatalogService {
 
     private final BankRepository bankRepository;
     private final BankCategoryRepository bankCategoryRepository;
-    private final Map<Long, List<BankCategoryDto>> bankCategoriesCache = new ConcurrentHashMap<>();
-    private volatile List<BankDto> banksCache;
+    /*
+     * Заполняется один раз при старте и дальше только читается,
+     * поэтому I/O внутри computeIfAbsent больше нет.
+     */
+    private volatile Map<Long, List<BankCategoryDto>> bankCategoriesCache = Map.of();
+    private volatile List<BankDto> banksCache = List.of();
 
-    @Transactional(readOnly = true)
+    /*
+     * Прогрев при старте: банки и все связи банк-категория загружаются
+     * один раз, вместо запроса к БД на каждый вызов. Коллекции неизменяемые,
+     * поэтому конкурентные читатели не требуют синхронизации.
+     */
+    @PostConstruct
+    public void warmUpCache() {
+        banksCache = bankRepository.findAllByOrderByDisplayOrderAsc().stream()
+                .map(this::toBankDto)
+                .toList();
+
+        Map<Long, List<BankCategoryDto>> grouped = bankCategoryRepository.findAllWithRefs().stream()
+                .collect(Collectors.groupingBy(
+                        bankCategory -> bankCategory.getBank().getId(),
+                        Collectors.mapping(
+                                bankCategory -> new BankCategoryDto(
+                                        bankCategory.getCategory().getId(),
+                                        bankCategory.getCategory().getSlug(),
+                                        bankCategory.getDisplayName()),
+                                Collectors.toList())));
+        bankCategoriesCache = Map.copyOf(grouped);
+        log.info("Кэш справочников прогрет: банков={}, связей={}",
+                banksCache.size(),
+                grouped.values().stream().mapToInt(List::size).sum());
+    }
+
     public List<BankDto> getBanksOrdered() {
-        List<BankDto> cached = banksCache;
-        if (cached == null) {
-            cached = bankRepository.findAllByOrderByDisplayOrderAsc().stream()
-                    .map(this::toBankDto)
-                    .toList();
-            banksCache = cached;
-        }
-        return cached;
+        return banksCache;
     }
 
-    @Transactional(readOnly = true)
     public boolean isBankMissing(Long bankId) {
-        return bankId == null || !bankRepository.existsById(bankId);
+        return bankId == null
+                || banksCache.stream().noneMatch(bank -> bankId.equals(bank.id()));
     }
 
-    @Transactional(readOnly = true)
     public List<BankCategoryDto> getBankCategories(Long bankId) {
-        return bankCategoriesCache.computeIfAbsent(bankId,
-                id -> bankCategoryRepository.findAllByBankId(id).stream()
-                        .map(bankCategory -> new BankCategoryDto(
-                                bankCategory.getCategory().getId(),
-                                bankCategory.getCategory().getSlug(),
-                                bankCategory.getDisplayName()))
-                        .toList());
+        if (bankId == null) {
+            return List.of();
+        }
+        return bankCategoriesCache.getOrDefault(bankId, List.of());
     }
 
-    @Transactional(readOnly = true)
+    /*
+     * Проверка по кэшу: пара банк↔категория не меняется без рестарта,
+     * поэтому отдельный запрос в bank_category на каждое переключение
+     * категории в мастере не нужен.
+     */
     public boolean categoryBelongsToBank(Long bankId, Long categoryId) {
         return bankId != null && categoryId != null
-                && bankCategoryRepository.existsByBank_IdAndCategory_Id(bankId, categoryId);
+                && getBankCategories(bankId).stream()
+                        .anyMatch(bankCategory -> categoryId.equals(bankCategory.id()));
+    }
+
+    public Set<Long> categoryIdsOfBank(Long bankId) {
+        return getBankCategories(bankId).stream()
+                .map(BankCategoryDto::id)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /*
      * Локальное название категории у конкретного банка.
      * getDisplayName() возвращает local_name, а при его отсутствии — глобальное имя категории.
      */
-    @Transactional(readOnly = true)
     public Optional<String> findLocalCategoryName(Long bankId, Long categoryId) {
         if (bankId == null || categoryId == null) {
             return Optional.empty();
