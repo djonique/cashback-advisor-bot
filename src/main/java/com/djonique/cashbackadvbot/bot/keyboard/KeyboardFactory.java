@@ -67,7 +67,7 @@ public class KeyboardFactory {
      */
     public InlineKeyboardMarkup getShareKeyboard() {
         return InlineKeyboardMarkup.builder()
-                .keyboardRow(List.of(urlButton(SHARE_BUTTON_TEXT, buildShareUrl())))
+                .keyboardRow(List.of(urlButton(buildShareUrl())))
                 .build();
     }
 
@@ -232,9 +232,9 @@ public class KeyboardFactory {
                 .build();
     }
 
-    private InlineKeyboardButton urlButton(String text, String url) {
+    private InlineKeyboardButton urlButton(String url) {
         return InlineKeyboardButton.builder()
-                .text(text)
+                .text(KeyboardFactory.SHARE_BUTTON_TEXT)
                 .url(url)
                 .build();
     }

@@ -82,7 +82,7 @@ public class TimeZoneService {
     }
 
     @Transactional
-    public String setZone(Long userId, String iana) {
+    public void setZone(Long userId, String iana) {
         if (!isValid(iana)) {
             throw new ValidationException("Неизвестный часовой пояс");
         }
@@ -90,7 +90,6 @@ public class TimeZoneService {
                 .orElseThrow(() -> new ValidationException("Пользователь не найден"));
         user.setTimezone(iana);
         log.info("Часовой пояс изменён: userId={}, zone={}", userId, iana);
-        return iana;
     }
 
     @Transactional(readOnly = true)

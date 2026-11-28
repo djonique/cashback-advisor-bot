@@ -1,6 +1,5 @@
 package com.djonique.cashbackadvbot.bot.handler;
 
-import com.djonique.cashbackadvbot.bot.BotButtons;
 import com.djonique.cashbackadvbot.bot.BotMessages;
 import com.djonique.cashbackadvbot.bot.BotSender;
 import com.djonique.cashbackadvbot.bot.CallbackData;
@@ -121,8 +120,7 @@ public class MenuHandler {
             case CallbackData.SUPPORT_CUSTOM -> donationHandler.handleCustomDonation(callbackQuery, user);
             case CallbackData.MENU_HELP -> helpHandler.handleMenu(callbackQuery);
             case CallbackData.HELP_GENERAL, CallbackData.HELP_SETUP, CallbackData.HELP_STORE,
-                 CallbackData.HELP_CATEGORY, CallbackData.HELP_MCC ->
-                    helpHandler.handleHelp(callbackQuery, data);
+                 CallbackData.HELP_CATEGORY, CallbackData.HELP_MCC -> helpHandler.handleHelp(callbackQuery, data);
             default -> handlePrefixedCallback(data, callbackQuery, user);
         }
     }
