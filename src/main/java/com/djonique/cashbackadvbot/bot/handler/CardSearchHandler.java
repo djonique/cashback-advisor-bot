@@ -7,7 +7,6 @@ import com.djonique.cashbackadvbot.bot.state.DialogState;
 import com.djonique.cashbackadvbot.dto.UserRef;
 import com.djonique.cashbackadvbot.service.UserStateService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 
