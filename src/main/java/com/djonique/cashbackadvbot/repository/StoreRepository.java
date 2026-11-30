@@ -8,6 +8,12 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
+/*
+ * Доступ к каталогу магазинов.
+ *
+ * Содержит единственный метод «прочитать всё»: каталог небольшой, и его дешевле
+ * держать в памяти, чем строить запросы по нечёткому совпадению названий.
+ */
 @Repository
 public interface StoreRepository extends JpaRepository<Store, Long> {
 

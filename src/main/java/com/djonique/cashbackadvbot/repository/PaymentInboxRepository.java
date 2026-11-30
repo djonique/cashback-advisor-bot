@@ -10,6 +10,13 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+/*
+ * Очередь сырых событий об оплате (inbox).
+ *
+ * Главная задача — не потерять факт оплаты. Поэтому здесь две атомарные операции:
+ * идемпотентная вставка по chargeId и отметка processed_at только у ещё
+ * не обработанной строки.
+ */
 @Repository
 public interface PaymentInboxRepository extends JpaRepository<PaymentInbox, Long> {
 
@@ -46,6 +53,12 @@ public interface PaymentInboxRepository extends JpaRepository<PaymentInbox, Long
                        @Param("amount") long amount,
                        @Param("currency") String currency);
 
+    /*
+     * Ищет запись inbox по идентификатору списания Telegram.
+     *
+     * Нужен, когда вставка вернула 0: платёж уже приходил, и обрабатывать
+     * его нужно по существующей строке, а не создавать новую.
+     */
     Optional<PaymentInbox> findByTelegramChargeId(String telegramChargeId);
 
     /*
@@ -55,6 +68,14 @@ public interface PaymentInboxRepository extends JpaRepository<PaymentInbox, Long
      */
     List<PaymentInbox> findTop200ByProcessedAtIsNullOrderByReceivedAtAsc();
 
+    /*
+     * Ставит отметку «обработано», но только если её ещё нет.
+     *
+     * Условие processed_at IS NULL делает операцию идемпотентной:
+     * повторный проход фоновой задачи не перезапишет исходное время обработки.
+     * Возвращаемое значение 0 означает «уже обработано» — это нормальная
+     * ситуация, а не ошибка.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
             UPDATE payment_inbox

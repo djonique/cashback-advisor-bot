@@ -21,8 +21,12 @@ import java.util.stream.Collectors;
 
 /*
  * Часовой пояс пользователя — единственный источник правды для «какой сейчас
- * месяц» и «когда приходит напоминание». Системная зона JVM не используется:
- * в Docker она обычно UTC, и месяц переключался бы не в ту полночь.
+ * месяц» и «когда приходит напоминание».
+ *
+ * Системная зона JVM здесь не используется: в Docker она обычно UTC, и у пользователя
+ * во Владивостоке месяц переключался бы на 7 часов позже, чем нужно. Все «сейчас»
+ * считаются через бин Clock с зоной пользователя, поэтому этот класс —
+ * единственное место, где разрешено знать про Europe/Moscow (как fallback).
  */
 @Service
 @RequiredArgsConstructor
@@ -58,10 +62,26 @@ public class TimeZoneService {
     private final AppUserRepository appUserRepository;
     private final Clock clock;
 
+    /*
+     * Список зон для кнопок выбора в настройках.
+     *
+     * Возвращаем неизменяемый список: это константа, и случайное изменение
+     * из хендлера сломало бы клавиатуру всем пользователям до перезапуска.
+     */
     public List<ZoneOption> options() {
         return OPTIONS;
     }
 
+    /*
+     * Зона пользователя по его id.
+     *
+     * Читает app_user.timezone и разбирает IANA-строку. Если строки нет,
+     * она пустая или битая — возвращаем Москву. Отсюда и ниже fallback означает:
+     * «пользователь увидит хоть какое-то разумное поведение, а не 500».
+     *
+     * Параметр userId: id пользователя в app_user
+     * Возвращает: зона пользователя либо #FALLBACK_ZONE
+     */
     @Transactional(readOnly = true)
     public ZoneId zoneOf(Long userId) {
         return appUserRepository.findById(userId)
@@ -81,6 +101,18 @@ public class TimeZoneService {
                 : CITY_BY_ZONE.get(FALLBACK_ZONE_ID);
     }
 
+    /*
+     * Сохраняет новую зону пользователя.
+     *
+     * Сначала проверяем зону, потом идём в БД: невалидный ввод (например, из
+     * подделанного callback) не должен даже начинать транзакцию с записью.
+     * Смена зоны задним числом влияет и на «текущий месяц»: если у пользователя
+     * был ноябрь, а в новой зоне уже декабрь, выборы станут декабрьскими —
+     * это ожидаемо и описано в DOMAIN.md.
+     *
+     * Параметр iana: идентификатор IANA, например Asia/Vladivostok
+     * Бросает ValidationException: если зона неизвестна или пользователь не найден
+     */
     @Transactional
     public void setZone(Long userId, String iana) {
         if (!isValid(iana)) {
@@ -92,18 +124,34 @@ public class TimeZoneService {
         log.info("Часовой пояс изменён: userId={}, zone={}", userId, iana);
     }
 
+    /*
+     * Текущий месяц пользователя в формате YYYY-MM.
+     *
+     * Это источник правды для всех фильтров по year_month. Важно, что
+     * месяц считается в зоне пользователя, а не в зоне сервера: иначе 1-го числа
+     * у жителя Камчатки бот ещё показывал бы прошлый месяц.
+     *
+     * Параметр userId: id пользователя
+     * Возвращает: месяц в его зоне
+     */
     @Transactional(readOnly = true)
     public String currentMonth(Long userId) {
         return currentMonth(zoneOf(userId));
     }
 
+    /*
+     * Текущий месяц в конкретной зоне.
+     *
+     * Отдельная перегрузка нужна планировщику: он обходит зоны и не должен делать
+     * по SELECT на каждого пользователя, чтобы узнать «какой у них месяц».
+     *
+     * Параметр zone: зона, в которой считается месяц
+     */
     public String currentMonth(ZoneId zone) {
         return YearMonth.now(clock.withZone(zone)).toString();
     }
 
-    /*
-     * Название месяца для текста уведомления: "2026-12" -> "декабрь".
-     */
+    // Название месяца для текста уведомления: "2026-12" -> "декабрь".
     public String monthName(String yearMonth) {
         return YearMonth.parse(yearMonth)
                 .getMonth()
@@ -122,16 +170,36 @@ public class TimeZoneService {
         return zones.isEmpty() ? List.of(FALLBACK_ZONE_ID) : zones;
     }
 
+    /*
+     * Превращает IANA-строку в зону, подставляя Москву при любой проблеме.
+     *
+     * Нужен для данных, которые уже лежат в БД: там может оказаться старая или
+     * опечатанная зона. Падать из-за одной кривой строки нельзя — от этого зависит
+     * работа всего планировщика.
+     */
     public ZoneId resolve(String iana) {
         return parse(iana).orElse(FALLBACK_ZONE);
     }
 
+    /*
+     * Проверяет, что строка — существующая IANA-зона.
+     *
+     * Используется при вводе от пользователя (кнопка города, Mini App), чтобы
+     * не сохранить в БД мусор, который потом придётся чинить миграцией.
+     */
     public static boolean isValid(String iana) {
         return parse(iana).isPresent();
     }
 
+    /*
+     * Разбор IANA-строки без исключений.
+     *
+     * Смещения вида +03:00 отвергаем: они не учитывают историю и правила
+     * переходов, а требуются только стабильные идентификаторы вроде
+     * Europe/Moscow. Требование «есть слэш» — дешёвый фильтр, который
+     * заодно отсекает случайные слова.
+     */
     private static Optional<ZoneId> parse(String iana) {
-        // Смещения вида "+03:00" отвергаем: они не учитывают историю и правила.
         if (iana == null || iana.isBlank() || !iana.contains("/")) {
             return Optional.empty();
         }

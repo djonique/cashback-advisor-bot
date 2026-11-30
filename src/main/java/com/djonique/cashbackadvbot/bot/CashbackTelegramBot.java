@@ -29,6 +29,18 @@ import org.telegram.telegrambots.meta.generics.BotSession;
 import java.util.concurrent.*;
 import java.util.stream.IntStream;
 
+/*
+ * Точка входа Telegram: принимает update и раскладывает их по обработчикам.
+ *
+ * Здесь три задачи, и все важны:
+ *
+ * - маршрутизация — понять, это команда, текст, callback или платёж;
+ * - сохранение порядка — update одного чата идут в одну «полосу»,
+ *       чтобы два быстрых сообщения не обогнали друг друга;
+ * - изоляция ошибок — падение обработки одного update не должно ронять бота.
+ *
+ * Бизнес-логики здесь нет: бот только вызывает хендлеры и сервисы.
+ */
 @Component
 @Slf4j
 public class CashbackTelegramBot extends TelegramLongPollingBot {
@@ -71,6 +83,14 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
 
     private volatile BotSession botSession;
 
+    /*
+     * Собирает бота и его зависимости.
+     *
+     * Явный конструктор, а не @RequiredArgsConstructor, нужен из-за
+     * super(botToken): родителю токен передаётся до инициализации полей.
+     * Здесь же messageSender.bind(this) связывает отправку сообщений
+     * с этим экземпляром бота.
+     */
     public CashbackTelegramBot(
             BotProperties botProperties,
             MenuHandler menuHandler,
@@ -117,10 +137,23 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
                 .toArray(ExecutorService[]::new);
     }
 
+    /*
+     * Запоминает сессию long-polling, чтобы её можно было остановить при выходе.
+     *
+     * Вызывается конфигурацией бота после старта сессии. Без этой ссылки
+     * приложение не смогло бы корректно завершить приём update.
+     */
     public void bindSession(BotSession session) {
         this.botSession = session;
     }
 
+    /*
+     * Корректное завершение работы: останавливает сессию и полосы обработки.
+     *
+     * shutdownNow() прерывает ожидающие задачи, чтобы JVM не висела
+     * на незавершённых потоках. Ошибка остановки сессии не должна мешать
+     * завершению приложения, поэтому она только логируется.
+     */
     @PreDestroy
     void shutdown() {
         BotSession session = botSession;
@@ -137,11 +170,24 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         }
     }
 
+    /*
+     * Имя бота для Telegram API.
+     *
+     * Берётся из конфигурации (BOT_USERNAME), а не хардкодится: имя
+     * отличается на dev/prod и не должно попадать в исходники.
+     */
     @Override
     public String getBotUsername() {
         return botProperties.getBotUsername();
     }
 
+    /*
+     * Колбэк библиотеки на каждый update от Telegram.
+     *
+     * Сам метод только страхует: любое исключение логируется, а пользователь
+     * получает понятное сообщение об ошибке вместо тишины. Сама работа уходит
+     * в полосу чата внутри #dispatch.
+     */
     @Override
     public void onUpdateReceived(Update update) {
         try {
@@ -156,6 +202,14 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         }
     }
 
+    /*
+     * Определяет чат и передаёт update в его полосу обработки.
+     *
+     * Полоса выбирается как hash(chatId) % 4. Это гарантирует, что все
+     * update одного чата выполняются последовательно (важно для FSM: иначе
+     * «введите процент» и сам процент могли бы обработаться в обратном порядке),
+     * а разные чаты не мешают друг другу. Update из групп отбрасывается раньше.
+     */
     private void dispatch(Update update) {
         if (rejectNonPrivateChat(update)) {
             return;
@@ -171,8 +225,12 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
     }
 
     /*
-     * PreCheckoutQuery не содержит Message, поэтому chatId берём из пользователя:
-     * в приватном чате это тот же идентификатор.
+     * Достаёт chatId для выбора полосы, даже если в update нет сообщения.
+     *
+     * PreCheckoutQuery не содержит Message, поэтому chatId берём
+     * из пользователя: в приватном чате это тот же идентификатор. Без этого
+     * платёжные update попадали бы в случайную полосу и могли обогнать
+     * обычные сообщения того же чата.
      */
     private Long routingChatId(Update update) {
         Long chatId = extractChatId(update);
@@ -188,6 +246,14 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         return null;
     }
 
+    /*
+     * Отвечает Telegram на запрос подтверждения платежа.
+     *
+     * Это последний момент, когда можно отклонить платёж: после подтверждения
+     * деньги списываются. Поэтому любую ошибку проверки трактуем как отказ
+     * («попробуйте позже»), а не как согласие — иначе можно случайно принять
+     * платёж с неверной суммой.
+     */
     private void handlePreCheckout(PreCheckoutQuery query) {
         log.info("Получен PreCheckoutQuery: id={}, currency={}, totalAmount={}",
                 query.getId(), query.getCurrency(), query.getTotalAmount());
@@ -211,6 +277,13 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         }
     }
 
+    /*
+     * Отправляет ответ на pre-checkout с ретраями.
+     *
+     * Ошибку только логируем: Telegram сам отклонит платёж по таймауту, если
+     * ответа не будет. Пробрасывать исключение выше смысла нет — пользователь
+     * всё равно увидит отказ от Telegram.
+     */
     private void answerPreCheckout(String queryId, boolean ok, String errorMessage) {
         try {
             telegramApiExecutor.executeWithRetry(this,
@@ -222,6 +295,13 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         }
     }
 
+    /*
+     * Разбирает update внутри полосы чата.
+     *
+     * Порядок проверок повторяет приоритет событий: платёж важнее текста,
+     * callback — отдельная ветка. Если обработка упала, пользователь получает
+     * общее сообщение об ошибке, а бот продолжает принимать следующие update.
+     */
     private void process(Update update) {
         try {
             if (update.hasPreCheckoutQuery()) {
@@ -244,9 +324,15 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
     }
 
     /*
-     * Inbox-first: сначала фиксируем факт оплаты в payment_inbox, и только потом
+     * Обрабатывает успешный платёж по принципу inbox-first.
+     *
+     * Сначала фиксируем факт оплаты в payment_inbox, и только потом
      * трогаем бизнес-данные. Если запись в inbox не удалась — деньги Telegram уже
      * списал, поэтому пишем CRITICAL и честно сообщаем пользователю о задержке.
+     *
+     * Дальше идут два независимых шага: учёт платежа и отметка «обработано».
+     * Падение второго не отменяет первый — платёж уже записан, а отметку снимет
+     * фоновая задача.
      */
     private void handleSuccessfulPayment(Message message) {
         SuccessfulPayment payment = message.getSuccessfulPayment();
@@ -291,10 +377,15 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
     }
 
     /*
-     * Идемпотентная запись в inbox (insert ... on conflict do nothing).
-     * Ретраев здесь нет: при недоступной БД ожидание connection timeout
-     * блокировало бы чат-полосу на минуты. Повторную обработку выполнит
-     * фоновый PaymentInboxProcessor.
+     * Идемпотентно фиксирует платёж в inbox.
+     *
+     * Вставка идёт через insert ... on conflict do nothing, поэтому
+     * повторная доставка update не создаёт дубль. Ретраев здесь нет: при
+     * недоступной БД ожидание connection timeout блокировало бы чат-полосу
+     * на минуты. Повторную обработку выполнит фоновый PaymentInboxProcessor.
+     *
+     * Возвращает: сохранённая запись или null, если записать не удалось
+     *         (это критичный случай — нужна ручная сверка)
      */
     private PaymentInbox saveToInbox(Message message, SuccessfulPayment payment, long totalAmount) {
         String chargeId = payment.getTelegramPaymentChargeId();
@@ -321,6 +412,13 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         }
     }
 
+    /*
+     * Обрабатывает текстовое сообщение: команду или ввод в текущем диалоге.
+     *
+     * Если это не команда, состояние FSM решает, куда отдать текст: ввод суммы
+     * доната, поиск карты или ввод процента. Неизвестное состояние — не повод
+     * молчать, поэтому пользователь получает подсказку нажать /start.
+     */
     private void handleTextMessage(Message message) {
         String text = message.getText().trim();
         String command = resolveCommand(text);
@@ -348,6 +446,13 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         }
     }
 
+    /*
+     * Проверяет введённую сумму доната и выставляет счёт.
+     *
+     * Границы 100–100 000 ₽ заданы Telegram, а не нами. Проверяем до вызова API,
+     * чтобы не гонять заведомо отклоняемый запрос и сразу объяснить пользователю,
+     * что не так с его числом.
+     */
     private void handleDonationAmountInput(UserRef user, Long chatId, String text) {
         int amount;
         try {
@@ -377,6 +482,15 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         donationHandler.clearStateAndDeletePrompt(user, chatId);
     }
 
+    /*
+     * Отбрасывает сообщения из групп и каналов.
+     *
+     * Бот задуман как личный помощник: настройки и платежи привязаны к приватному
+     * чату. В группе отвечать на каждое сообщение означало бы спамить, поэтому
+     * такие update молча игнорируются.
+     *
+     * Возвращает: true, если update нужно отбросить
+     */
     private boolean rejectNonPrivateChat(Update update) {
         Message message = extractMessage(update);
         if (message == null || message.getChat() == null) {
@@ -392,6 +506,13 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         return true;
     }
 
+    /*
+     * Достаёт сообщение из update любого поддерживаемого типа.
+     *
+     * Для callback сообщение лежит в отдельном поле. Возвращает null,
+     * если сообщения нет: вызывающий код обязан это учитывать (например, у
+     * платежей сообщение есть всегда, а у некоторых callback — нет).
+     */
     private Message extractMessage(Update update) {
         if (update.hasMessage()) {
             return update.getMessage();
@@ -405,6 +526,13 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         return null;
     }
 
+    /*
+     * Распознаёт поддерживаемую команду в тексте.
+     *
+     * Возвращает внутреннее имя команды ("start", "menu") либо
+     * null: так хендлер не зависит от синтаксиса Telegram. Сравнение идёт
+     * по точному списку, поэтому случайный текст с «/» не считается командой.
+     */
     private String resolveCommand(String text) {
         /*
          * Сначала берём только первый токен: команда может идти с аргументом
@@ -429,10 +557,23 @@ public class CashbackTelegramBot extends TelegramLongPollingBot {
         };
     }
 
+    /*
+     * Достаёт username отправителя.
+     *
+     * Может быть null: не у всех пользователей он задан. Это нормально —
+     * в БД колонка nullable, а upsert не перетирает последнее известное значение.
+     */
     private String username(Message message) {
         return message.getFrom() != null ? message.getFrom().getUserName() : null;
     }
 
+    /*
+     * Достаёт chatId из update для логирования и ответа об ошибке.
+     *
+     * В отличие от #routingChatId, здесь намеренно не смотрим в
+     * PreCheckoutQuery: для сообщения об ошибке нужен именно чат,
+     * а платёжные update обрабатываются отдельно и не доходят до этой ветки.
+     */
     private Long extractChatId(Update update) {
         if (update.hasMessage()) {
             return update.getMessage().getChatId();

@@ -15,7 +15,11 @@ import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 
 /*
  * Настройки внутри мастера «Настроить кешбэк»: напоминания и часовой пояс.
+ *
  * Вынесено из SetupHandler, чтобы мастер категорий не разрастался.
+ * После изменения настройки экран мастера перерисовывается через
+ * SetupHandler#renderSetupScreen: подписи кнопок должны сразу показывать
+ * новое состояние, иначе пользователь нажмёт «включить» второй раз.
  */
 @Component
 @RequiredArgsConstructor
@@ -33,6 +37,12 @@ public class SettingsHandler {
     private final CallbackSupport callbackSupport;
     private final SetupHandler setupHandler;
 
+    /*
+     * Переключает напоминания и сразу перерисовывает экран мастера.
+     *
+     * UserRef обновляется через withNotifications, чтобы подпись
+     * кнопки строилась по новому значению без повторного чтения из БД.
+     */
     public void toggleNotifications(CallbackQuery callbackQuery, UserRef user) {
         if (user == null) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);
@@ -49,6 +59,12 @@ public class SettingsHandler {
                 : "🔕 Напоминания отключены");
     }
 
+    /*
+     * Показывает список часовых поясов с отметкой текущего.
+     *
+     * Список приходит из TimeZoneService, а не хардкодится: там же собраны
+     * подписи городов и правила разрешения зоны.
+     */
     public void showTimeZones(CallbackQuery callbackQuery, UserRef user) {
         if (user == null) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);
@@ -64,6 +80,12 @@ public class SettingsHandler {
         botSender.answerCallback(callbackQuery.getId(), null);
     }
 
+    /*
+     * Сохраняет выбранный часовой пояс.
+     *
+     * Зона приходит из callback и проверяется сервисом: неизвестная IANA-зона
+     * отклоняется с понятным сообщением, состояние мастера при этом не теряется.
+     */
     public void selectTimeZone(String data, CallbackQuery callbackQuery, UserRef user) {
         if (user == null) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);

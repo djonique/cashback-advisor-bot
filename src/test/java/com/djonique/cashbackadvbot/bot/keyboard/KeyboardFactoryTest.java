@@ -24,6 +24,13 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+/*
+ * Тесты KeyboardFactory: состав и порядок кнопок.
+ *
+ * Клавиатура — это пользовательский контракт: тексты, callback'и и порядок
+ * рядов. Тесты фиксируют его, чтобы перестановка строк в фабрике не сломала
+ * привычную навигацию и не отправила пользователя не туда.
+ */
 class KeyboardFactoryTest {
 
     private static final long USER_ID = 1L;
@@ -38,6 +45,10 @@ class KeyboardFactoryTest {
             appUserRepository, Clock.fixed(NOW, ZoneId.of("Europe/Moscow")));
     private final KeyboardFactory keyboardFactory = new KeyboardFactory(botProperties, timeZoneService);
 
+    /*
+     * «Все покупки» всегда первой, остальные — по алфавиту русской локали.
+     * Иначе самая общая категория терялась бы среди «Аптек» и «Такси».
+     */
     @Test
     void shouldPutAllPurchasesFirstAndSortOthersAlphabetically() {
         List<BankCategoryDto> categories = List.of(
@@ -53,6 +64,10 @@ class KeyboardFactoryTest {
                 .startsWith("⬜ Все покупки", "⬜ Аптеки", "⬜ Супермаркеты", "⬜ Такси");
     }
 
+    /*
+     * Подпись кнопки «Мои настройки» содержит месяц пользователя, а не
+     * фиксированную строку.
+     */
     @Test
     void shouldAddMySelectionsButtonWithCurrentRussianMonth() {
         InlineKeyboardMarkup markup = keyboardFactory.getMainMenuKeyboard(USER);
@@ -83,6 +98,10 @@ class KeyboardFactoryTest {
                 .isEqualTo("📋 Мои настройки на декабрь");
     }
 
+    /*
+     * Главное меню — фиксированный список из шести пунктов. Кнопка «Поделиться»
+     * сюда не входит: она доступна отдельной командой /share.
+     */
     @Test
     void shouldBuildMainMenuWithoutShareButtonInFixedOrder() {
         List<List<InlineKeyboardButton>> rows =
@@ -124,6 +143,10 @@ class KeyboardFactoryTest {
                 .isEqualTo("🌍 " + BotButtons.TIMEZONE + ": Владивосток");
     }
 
+    /*
+     * Текущая зона отмечается галочкой, а callback содержит IANA-идентификатор,
+     * а не подпись города: подпись можно переименовать, id — нет.
+     */
     @Test
     void shouldMarkCurrentZoneInTimeZoneKeyboard() {
         List<ZoneOption> options = List.of(
@@ -143,6 +166,10 @@ class KeyboardFactoryTest {
                         CallbackData.MENU_SETUP);
     }
 
+    /*
+     * Кнопка «Поделиться» — URL-кнопка: у неё нет callback, а ссылка содержит
+     * имя бота и закодированный текст приглашения.
+     */
     @Test
     void shouldBuildShareKeyboardWithUrlButton() {
         botProperties.setBotUsername("TestCashbackBot");
@@ -158,6 +185,11 @@ class KeyboardFactoryTest {
                                 StandardCharsets.UTF_8));
     }
 
+    /*
+     * Находит текст кнопки по её callback-данным.
+     *
+     * Удобно для проверок, где важен один пункт, а не весь порядок рядов.
+     */
     private String menuTextByCallback(InlineKeyboardMarkup markup, String callbackData) {
         return markup.getKeyboard().stream()
                 .flatMap(List::stream)

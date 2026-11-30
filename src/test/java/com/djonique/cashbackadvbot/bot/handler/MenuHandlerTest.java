@@ -16,6 +16,16 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
+/*
+ * Тесты MenuHandler: маршрутизация callback'ов и контракт ответа Telegram.
+ *
+ * Роутер — единственное место, где обрабатываются все нажатия, поэтому его
+ * ошибка ломает сразу все экраны. Здесь проверяются две вещи:
+ *
+ * - callback закрывается всегда, даже если внутри всё упало;
+ * - настройки мастера не сбрасываются при нажатии кнопок, которые к нему
+ *       относятся.
+ */
 @ExtendWith(MockitoExtension.class)
 class MenuHandlerTest {
 
@@ -60,6 +70,8 @@ class MenuHandlerTest {
     /*
      * Регрессия: при падении хендлера callback всё равно должен быть закрыт,
      * иначе у пользователя висит «крутилка» на кнопке.
+     *
+     * Проверяется и то, что пользователь видит внятную ошибку, а не тишину.
      */
     @Test
     void shouldAnswerCallback_whenHandlerThrows() {
@@ -73,6 +85,10 @@ class MenuHandlerTest {
         verify(botSender).answerCallback("cb-1", CALLBACK_ERROR_TEXT);
     }
 
+    /*
+     * Успешная обработка не должна показывать пользователю ошибку: ответ на
+     * callback уже отправлен внутри хендлера, повторять его не нужно.
+     */
     @Test
     void shouldNotAnswerWithErrorText_whenHandlerSucceeds() {
         CallbackQuery query = callbackQuery("cb-2", CallbackData.MENU_MAIN);
@@ -84,6 +100,10 @@ class MenuHandlerTest {
         verify(botSender, never()).answerCallback(eq("cb-2"), anyString());
     }
 
+    /*
+     * Callback без data — это не наш сценарий (например, кнопка другого
+     * типа). Отвечаем «некорректный запрос» и не пытаемся маршрутизировать.
+     */
     @Test
     void shouldAnswerWithInvalidRequest_whenCallbackHasNoData() {
         CallbackQuery query = callbackQuery("cb-3", null);
@@ -109,6 +129,10 @@ class MenuHandlerTest {
         verify(botSender, never()).answerCallback(anyString(), anyString());
     }
 
+    /*
+     * Выбор часового пояса — тоже часть мастера, поэтому нажатие уходит в
+     * SettingsHandler без сброса состояния.
+     */
     @Test
     void shouldRouteZoneSelectionToSettingsHandler() {
         String data = CallbackData.ZONE_SET_PREFIX + "Asia/Vladivostok";
@@ -120,6 +144,10 @@ class MenuHandlerTest {
         verify(donationHandler, never()).clearStateAndDeletePrompt(any(), any());
     }
 
+    /*
+     * Собирает мок callback с ленивыми ответами на getId/getData.
+     * lenient() нужен, потому что успешный путь не всегда читает id.
+     */
     private CallbackQuery callbackQuery(String id, String data) {
         CallbackQuery query = mock(CallbackQuery.class);
         // Не каждый сценарий читает id/data: успешный путь не логирует id.

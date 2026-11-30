@@ -20,13 +20,26 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 
+/*
+ * Ежемесячный цикл: напоминание «выберите категории» и очистка старых выборов.
+ *
+ * Оба сценария запускаются планировщиком, но решают разные задачи:
+ *
+ * - #processNewMonth() — доставка напоминаний по часовым зонам
+ *       с защитой от повторов и catch-up после простоя;
+ * - #deleteOldSelections() — housekeeping, чтобы таблица выборов
+ *       не росла бесконечно.
+ *
+ * Месяц и время здесь всегда считаются через Clock и зону пользователя,
+ * а не через системное время JVM.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class MonthlyNotificationService {
 
     private static final String NOTIFICATION_TEXT = "Выберите категории кешбэка на %s";
-    /* Напоминание уходит в 00:05 по зоне пользователя, а не по Москве. */
+    // Напоминание уходит в 00:05 по зоне пользователя, а не по Москве.
     private static final LocalTime NOTIFY_AFTER = LocalTime.of(0, 5);
     private static final int PAGE_SIZE = 500;
     private static final long RATE_LIMIT_DELAY_MS = 50L;
@@ -141,6 +154,14 @@ public class MonthlyNotificationService {
                 zone, month, sent);
     }
 
+    /*
+     * Отправляет одно напоминание и возвращает результат доставки.
+     *
+     * SendOutcome нужен, чтобы вызывающий код различал три исхода:
+     * отправлено (можно ставить отметку), пользователь заблокировал бота
+     * (нужно пометить и больше не пытаться) и временная ошибка (ничего не меняем,
+     * следующая рассылка попробует снова).
+     */
     private SendOutcome sendNotification(AppUser user, String monthName) {
         SendOutcome outcome = botSender.sendOutcome(
                 user.getTelegramChatId(),
@@ -170,6 +191,14 @@ public class MonthlyNotificationService {
         log.info("Пользователь заблокировал бота: userId={}", user.getId());
     }
 
+    /*
+     * Небольшая пауза между сообщениями, чтобы не упереться в лимиты Telegram.
+     *
+     * Возвращает false, если поток прервали (приложение останавливается):
+     * тогда рассылка аккуратно прекращается, а last_id не сдвигается —
+     * следующий запуск продолжит с того же пользователя. Флаг прерывания
+     * восстанавливаем, чтобы остановку увидели и выше по стеку.
+     */
     private boolean sleepBetweenMessages() {
         try {
             Thread.sleep(RATE_LIMIT_DELAY_MS);

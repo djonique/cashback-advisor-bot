@@ -5,6 +5,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/*
+ * Магазин из каталога — строка таблицы store.
+ *
+ * Нужен, чтобы по названию («Пятёрочка») понять MCC и категорию покупки. Каталог
+ * тоже статичен: StoreCatalogService загружает его целиком при старте и
+ * ищет в памяти, поэтому поход в БД на каждое сообщение не нужен.
+ */
 @Entity
 @Table(name = "store")
 @Getter

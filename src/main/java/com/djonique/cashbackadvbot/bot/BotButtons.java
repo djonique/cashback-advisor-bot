@@ -1,5 +1,15 @@
 package com.djonique.cashbackadvbot.bot;
 
+/*
+ * Подписи кнопок нижней клавиатуры (ReplyKeyboard).
+ *
+ * Важно понимать: у таких кнопок нет callback-данных — Telegram присылает в чат
+ * обычный текст подписи. Поэтому CashbackTelegramBot и хендлеры сравнивают
+ * текст сообщения именно с этими константами. Если поменять строку здесь, её нужно
+ * поменять и в месте сравнения, иначе кнопка «перестанет работать».
+ *
+ * Держим подписи в одном классе, чтобы не искать по проекту одинаковые литералы.
+ */
 public final class BotButtons {
 
     public static final String MAIN_MENU = "Главное меню";
@@ -29,6 +39,7 @@ public final class BotButtons {
     public static final String HELP_CATEGORY = "Поиск по категории";
     public static final String HELP_MCC = "Поиск по МСС-коду";
 
+    // Класс-констант: экземпляры не нужны.
     private BotButtons() {
     }
 }

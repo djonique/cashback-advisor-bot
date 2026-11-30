@@ -7,9 +7,27 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+/*
+ * Подтверждённые донаты.
+ *
+ * Особенность: вставка написана нативным SQL с ON CONFLICT DO NOTHING,
+ * потому что это единственный надёжный способ сделать обработку платежа
+ * идемпотентной. «Проверить, потом вставить» не годится: между SELECT и INSERT
+ * успевает прийти повторная доставка, и один из запросов упадёт.
+ */
 @Repository
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
+    /*
+     * Записывает донат, если платежа с таким telegram_payment_charge_id ещё нет.
+     *
+     * Возвращает число вставленных строк: 1 — платёж новый, 0 — уже был
+     * обработан. По этому признаку вызывающий код решает, благодарить ли пользователя
+     * повторно, и именно это защищает от двойного начисления.
+     *
+     * now() для created_at берётся из БД, чтобы время не зависело
+     * от часов приложения и оставалось согласованным между инстансами.
+     */
     @Modifying
     @Query(value = """
             INSERT INTO payment (

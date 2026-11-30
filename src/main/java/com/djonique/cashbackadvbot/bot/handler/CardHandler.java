@@ -17,6 +17,13 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.util.List;
 
+/*
+ * Ответ на поисковый запрос пользователя: «какой картой выгоднее платить».
+ *
+ * Хендлер не содержит логики подбора — она в CashbackAdvisorService.
+ * Его задача: отличить кривой MCC от обычного текста, вызвать сервис и красиво
+ * уложить результат в лимит Telegram (4096 символов).
+ */
 @Component
 @RequiredArgsConstructor
 @Slf4j
@@ -34,6 +41,20 @@ public class CardHandler {
     private final KeyboardFactory keyboardFactory;
     private final BotSender botSender;
 
+    /*
+     * Обрабатывает ввод из чата как поисковый запрос.
+     *
+     * Отдельная проверка «только цифры, но не 4 знака» ловит опечатку в MCC
+     * (например, «541» или «54112») и сразу просит исправить, вместо того чтобы
+     * искать это как название магазина и отвечать «ничего не найдено».
+     *
+     * После успешного поиска состояние сбрасывается: запрос обработан, ждать
+     * от пользователя больше нечего.
+     *
+     * Параметр user: автор запроса
+     * Параметр input: текст сообщения
+     * Параметр state: текущее состояние (в IDLE сбрасывать нечего)
+     */
     public void handleInput(UserRef user, String input, DialogState state) {
         String trimmedInput = input == null ? "" : input.trim();
         // Набор из одних цифр — это попытка ввести MCC, а не магазин или категория.
@@ -67,6 +88,16 @@ public class CardHandler {
         }
     }
 
+    /*
+     * Собирает текст ответа со списком карт.
+     *
+     * Две защиты от лимитов Telegram:
+     *
+     * - ввод обрезается до 100 символов — иначе пользователь может прислать
+     *       «название» на несколько тысяч знаков и раздуть ответ;
+     * - строки добавляются, пока влезают в 4096 символов; если очередная
+     *       не влезла — ставим многоточие, а не рвём сообщение на середине.
+     */
     private String buildRecommendationsText(String input, List<RecommendationDto> recommendations) {
         String safeInput = input.length() <= MAX_INPUT_DISPLAY_LENGTH
                 ? input
@@ -91,10 +122,23 @@ public class CardHandler {
         return TextLimiter.truncate(text.toString().stripTrailing());
     }
 
+    /*
+     * Значок для места в списке.
+     *
+     * Первые три места получают медали, остальные — обычный номер. Так ответ
+     * остаётся читаемым, даже если у пользователя много подходящих карт.
+     */
     private String medal(int index) {
         return index < MEDALS.length ? MEDALS[index] : (index + 1) + ".";
     }
 
+    /*
+     * Печатает процент без лишних нулей: 5.00 -> "5", 7.50 -> "7.5".
+     *
+     * BigDecimal#stripTrailingZeros() без toPlainString() мог бы
+     * выдать 5E+1, поэтому используем именно toPlainString().
+     * null показываем как «?»: лучше честный вопрос, чем падение.
+     */
     private String formatPercent(BigDecimal percent) {
         return percent == null ? "?" : percent.stripTrailingZeros().toPlainString();
     }

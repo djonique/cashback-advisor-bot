@@ -1,5 +1,16 @@
 package com.djonique.cashbackadvbot.bot;
 
+/*
+ * Значения callback_data для inline-кнопок.
+ *
+ * Формат: <раздел>:<действие>[:<параметр>]. По префиксу
+ * MenuHandler решает, какому хендлеру отдать нажатие, а параметр
+ * (id банка, зоны, суммы) разбирает уже сам хендлер.
+ *
+ * Ограничение Telegram — 64 байта на callback_data. Поэтому здесь только
+ * короткие латинские префиксы и числа, без названий и текста. Русские подписи
+ * живут на кнопке, а не в callback-данных.
+ */
 public final class CallbackData {
 
     public static final String MENU_MAIN = "menu:main";
@@ -38,6 +49,7 @@ public final class CallbackData {
     public static final String HELP_CATEGORY = "help:category";
     public static final String HELP_MCC = "help:mcc";
 
+    // Класс-констант: экземпляры не нужны.
     private CallbackData() {
     }
 }

@@ -27,6 +27,13 @@ public class PaymentInboxProcessor {
     private final PaymentService paymentService;
     private final PaymentNotifier paymentNotifier;
 
+    /*
+     * Периодический разбор очереди (каждые 5 минут после окончания прошлого прохода).
+     *
+     * fixedDelay, а не fixedRate: следующий проход отсчитывается
+     * от завершения предыдущего, поэтому два разбора не наложатся друг на друга,
+     * даже если БД тормозила. Пустая очередь — дешёвый выход без обработки.
+     */
     @Scheduled(fixedDelay = 300_000)
     public void processPending() {
         List<PaymentInbox> pending = paymentInboxService.findPending();
@@ -40,6 +47,16 @@ public class PaymentInboxProcessor {
         }
     }
 
+    /*
+     * Обрабатывает один платёж из очереди.
+     *
+     * Два независимых шага с разной реакцией на ошибку:
+     *
+     * - учёт платежа упал — не ставим processed_at, следующий проход
+     *       попробует снова (деньги уже списаны, терять событие нельзя);
+     * - учёт прошёл, а отметка/благодарность упала — платёж уже записан,
+     *       поэтому просто логируем и идём дальше, не дублируя начисление.
+     */
     private void processOne(PaymentInbox inbox) {
         boolean registered;
         try {

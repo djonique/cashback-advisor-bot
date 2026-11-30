@@ -23,6 +23,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+/*
+ * Тесты CardHandler: валидация ввода и оформление ответа.
+ *
+ * Сам подбор карт здесь не проверяется — он в CashbackAdvisorServiceTest.
+ * Хендлер отвечает за то, что видит пользователь: понятную ошибку для кривого
+ * MCC, сообщение «ничего не найдено» и текст, который влезает в лимит Telegram.
+ */
 @ExtendWith(MockitoExtension.class)
 class CardHandlerTest {
 
@@ -41,6 +48,10 @@ class CardHandlerTest {
     @InjectMocks
     private CardHandler handler;
 
+    /*
+     * «12» — это цифры, но не MCC. Запрос не должен уходить в сервис:
+     * иначе пользователь получил бы «ничего не найдено» вместо подсказки.
+     */
     @Test
     void shouldRejectInvalidMcc_withoutCallingAdvisor() {
         UserRef user = user();
@@ -52,6 +63,10 @@ class CardHandlerTest {
                 eq("Ошибка: MCC-код должен состоять из 4 цифр. Попробуйте еще раз."), any());
     }
 
+    /*
+     * Слишком длинный код — та же ошибка. Проверка не зависит от состояния:
+     * четыре цифры — единственный допустимый формат MCC.
+     */
     @Test
     void shouldRejectDigitsOfWrongLength_inAnyState() {
         UserRef user = user();
@@ -63,6 +78,10 @@ class CardHandlerTest {
                 eq("Ошибка: MCC-код должен состоять из 4 цифр. Попробуйте еще раз."), any());
     }
 
+    /*
+     * Пустой результат — это не ошибка, а нормальный ответ. Состояние при этом
+     * сбрасывается: запрос обработан, ждать от пользователя больше нечего.
+     */
     @Test
     void shouldClearStateAndReportNotFound_whenNoRecommendations() {
         UserRef user = user();
@@ -75,6 +94,10 @@ class CardHandlerTest {
                 eq("Я не нашел карт, подходящих под ваш запрос."), any());
     }
 
+    /*
+     * Проверяет и медали, и формат процента: 5.00 должно стать «5»,
+     * а не «5.00», иначе ответ выглядит небрежно.
+     */
     @Test
     void shouldFormatRecommendations_withMedalsAndPercents() {
         UserRef user = user();
@@ -91,6 +114,10 @@ class CardHandlerTest {
                 .contains("🥈 Bank2 — 3% (Продукты)");
     }
 
+    /*
+     * Регрессия на лимит Telegram: 500 рекомендаций гарантированно превышают
+     * 4096 символов, но отправлять «сырой» текст нельзя — Telegram ответит 400.
+     */
     @Test
     void shouldTruncateLongRecommendationsText_toTelegramLimit() {
         UserRef user = user();
@@ -108,6 +135,7 @@ class CardHandlerTest {
         assertThat(text.getValue().length()).isLessThanOrEqualTo(TextLimiter.TELEGRAM_MAX_LENGTH);
     }
 
+    // Тестовый пользователь с минимальным набором полей.
     private UserRef user() {
         return new UserRef(1L, 100L, "Europe/Moscow", false);
     }

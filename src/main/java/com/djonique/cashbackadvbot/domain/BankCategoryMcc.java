@@ -5,6 +5,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/*
+ * Какие MCC-коды банк относит к своей категории — таблица bank_category_mcc.
+ *
+ * Это сердце поиска по коду: пользователь вводит MCC с чека, а мы находим пары
+ * «банк + категория». Один MCC может встречаться у нескольких категорий и банков,
+ * поэтому связь вынесена в отдельную таблицу, а не в колонку.
+ */
 @Entity
 @Table(name = "bank_category_mcc")
 @Getter

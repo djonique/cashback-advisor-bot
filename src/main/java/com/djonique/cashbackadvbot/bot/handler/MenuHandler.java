@@ -14,11 +14,17 @@ import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 
 /*
  * Единая точка входа для команд и callback-кнопок.
- * Роутер только выбирает хендлер и сбрасывает FSM-состояние;
- * вся бизнес-логика живёт в специализированных классах.
+ *
+ * Роутер только выбирает хендлер и сбрасывает FSM-состояние; вся бизнес-логика
+ * живёт в специализированных классах. Это позволяет добавлять новые экраны,
+ * не трогая CashbackTelegramBot.
  *
  * Пользователь резолвится здесь один раз на update: раньше каждый хендлер
  * повторял upsert, и на одно нажатие кнопки уходило два запроса в app_user.
+ *
+ * Ветвление идёт по точным значениям callback, а всё, что содержит параметр
+ * (id банка, зоны, сумма), уходит в #handlePrefixedCallback — иначе
+ * switch разросся бы до сотни вариантов.
  */
 @Component
 @RequiredArgsConstructor
@@ -53,6 +59,17 @@ public class MenuHandler {
     private final SetupHandler setupHandler;
     private final SettingsHandler settingsHandler;
 
+    /*
+     * Обрабатывает текстовую команду.
+     *
+     * Перед любым действием сбрасываем незавершённый диалог: команда — это явный
+     * выход из сценария. Исключение — сам мастер настройки: он восстанавливается
+     * из контекста, но вызов /start всё равно должен начинать с чистого листа.
+     *
+     * Параметр command: внутреннее имя команды, полученное из текста
+     * Параметр chatId: чат для ответа
+     * Параметр username: имя из Telegram (может быть null)
+     */
     public void handleCommand(String command, Long chatId, String username) {
         UserRef user = userService.findOrCreate(chatId, username);
         donationHandler.clearStateAndDeletePrompt(user, chatId);
@@ -67,6 +84,13 @@ public class MenuHandler {
         }
     }
 
+    /*
+     * Обрабатывает нажатие inline-кнопки с гарантированным ответом Telegram.
+     *
+     * Telegram ждёт ответа на callback: без него у клиента висит «крутилка»,
+     * а пользователь жмёт кнопку повторно. Поэтому ошибку логируем, но callback
+     * всегда закрываем — даже если внутри всё сломалось.
+     */
     public void handleCallback(CallbackQuery callbackQuery) {
         try {
             routeCallback(callbackQuery);
@@ -83,6 +107,16 @@ public class MenuHandler {
         }
     }
 
+    /*
+     * Определяет, какому хендлеру отдать нажатие.
+     *
+     * Состояние мастера сохраняется только для его собственных callback'ов
+     * (#isSetupCallback). Любое другое нажатие — выход из мастера, поэтому
+     * перед ним сбрасываем диалог и удаляем служебный промпт доната.
+     *
+     * Неизвестный callback не считается аварией: кнопка могла остаться в старом
+     * сообщении после обновления бота. Отвечаем «кнопка устарела».
+     */
     private void routeCallback(CallbackQuery callbackQuery) {
         String data = callbackQuery.getData();
         if (data == null) {
@@ -125,20 +159,44 @@ public class MenuHandler {
         }
     }
 
+    /*
+     * Отвечает на /start: приветствие и инструкция.
+     *
+     * Пользователь к этому моменту уже создан в БД (findOrCreate выше),
+     * поэтому клавиатура может показать его настройки и текущий месяц.
+     */
     private void sendStart(Long chatId, UserRef user) {
         log.info("Обработан /start: userId={}", user.id());
         botSender.send(chatId, START_TEXT, keyboardFactory.getMainMenuKeyboard(user));
     }
 
+    /*
+     * Отвечает на /menu: короткая подсказка и главное меню.
+     *
+     * Отдельно от /start, потому что пользователь уже знает правила и
+     * не нуждается в длинной инструкции.
+     */
     private void sendMenu(Long chatId, UserRef user) {
         log.info("Обработан /menu: userId={}", user.id());
         botSender.send(chatId, MENU_TEXT, keyboardFactory.getMainMenuKeyboard(user));
     }
 
+    /*
+     * Отвечает на /share: кнопка «Отправить друзьям».
+     *
+     * Это URL-кнопка Telegram, а не наш callback: нажатие открывает системный
+     * диалог «Поделиться», поэтому до бота оно не доходит.
+     */
     private void sendShare(Long chatId) {
         botSender.send(chatId, SHARE_TEXT, keyboardFactory.getShareKeyboard());
     }
 
+    /*
+     * Показывает главное меню (кнопка «Назад в меню»).
+     *
+     * Обновляет сообщение под кнопкой; при неудаче сообщает, что меню не удалось
+     * обновить, — пользователь не должен остаться с ощущением «кнопка мертва».
+     */
     private void showMainMenu(CallbackQuery callbackQuery, UserRef user) {
         if (!callbackSupport.editOrSend(callbackQuery, MENU_TEXT,
                 keyboardFactory.getMainMenuKeyboard(user))) {
@@ -148,6 +206,14 @@ public class MenuHandler {
         botSender.answerCallback(callbackQuery.getId(), null);
     }
 
+    /*
+     * Определяет, что callback принадлежит мастеру настройки.
+     *
+     * Зачем: мастер — единственный сценарий, который должен переживать нажатия
+     * кнопок. Все остальные callback'и считаются «выходом» и сбрасывают FSM.
+     * Список ведётся вручную, поэтому при добавлении шага мастера его нужно
+     * дополнить — иначе новые кнопки будут сбрасывать контекст.
+     */
     private boolean isSetupCallback(String data) {
         return data.equals(CallbackData.SETUP_DONE)
                 || data.equals(CallbackData.NOTIFY_TOGGLE)
@@ -157,6 +223,14 @@ public class MenuHandler {
                 || data.startsWith(CallbackData.SETUP_TOGGLE_PREFIX);
     }
 
+    /*
+     * Разбирает callback'и с параметром по префиксу.
+     *
+     * startsWith здесь безопасен, потому что все префиксы уникальны и
+     * заканчиваются двоеточием. Порядок проверок не важен, но для читаемости
+     * сгруппирован по сценариям: донаты, новые карты, мастер, часовой пояс.
+     * Неизвестный префикс — «кнопка устарела», а не ошибка.
+     */
     private void handlePrefixedCallback(String data, CallbackQuery callbackQuery, UserRef user) {
         if (data.startsWith(CallbackData.DONATE_STAR_PREFIX)) {
             donationHandler.handleStarsDonation(callbackQuery, data);

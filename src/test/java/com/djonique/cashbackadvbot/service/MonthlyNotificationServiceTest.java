@@ -28,6 +28,17 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/*
+ * Тесты MonthlyNotificationService: рассылка напоминаний по зонам.
+ *
+ * Проверяются три решения, которые легко сломать при рефакторинге:
+ *
+ * - сбой одного пользователя не прерывает рассылку остальным;
+ * - 403 означает блокировку бота, а не «уведомлён» — такого пользователя
+ *       нельзя терять навсегда;
+ * - до 00:05 по местному времени зона не рассылается, иначе жители
+ *       востока получат напоминание за предыдущий месяц.
+ */
 @ExtendWith(MockitoExtension.class)
 class MonthlyNotificationServiceTest {
 
@@ -58,6 +69,10 @@ class MonthlyNotificationServiceTest {
     @InjectMocks
     private MonthlyNotificationService service;
 
+    /*
+     * Ошибка Telegram у первого пользователя не должна останавливать рассылку.
+     * Отметка «уведомлён» ставится только тому, кому сообщение реально ушло.
+     */
     @Test
     void shouldContinueSendingAndMarkNotified_whenOneUserFails() {
         AppUser broken = user(1L, 555L);
@@ -131,6 +146,10 @@ class MonthlyNotificationServiceTest {
                 anyString(), anyString(), anyLong(), any(Pageable.class));
     }
 
+    /*
+     * После 00:05 по местному времени зона рассылается за новый месяц.
+     * Месяц вычисляется в зоне пользователя, а не в зоне JVM.
+     */
     @Test
     void shouldBroadcastDueZone_whenLocalTimeIsPastNotificationTime() {
         ZoneId zone = ZoneId.of(ZONE);
@@ -150,10 +169,12 @@ class MonthlyNotificationServiceTest {
                 eq(ZONE), eq("2026-12"), anyLong(), any(Pageable.class));
     }
 
+    // Часы, зафиксированные на конкретном моменте и зоне.
     private Clock fixedClock(String instant, ZoneId zone) {
         return Clock.fixed(Instant.parse(instant), zone);
     }
 
+    // Собирает пользователя с id и chatId.
     private AppUser user(Long id, Long chatId) {
         AppUser user = new AppUser();
         user.setId(id);

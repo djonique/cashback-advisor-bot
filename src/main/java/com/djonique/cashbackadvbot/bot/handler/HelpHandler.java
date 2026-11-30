@@ -10,6 +10,12 @@ import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.MaybeInaccessibleMessage;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 
+/*
+ * Справочные экраны: общее описание бота, инструкция по настройке и способы поиска.
+ *
+ * Класс сознательно «глупый»: тексты — константы, логики нет. Это позволяет
+ * менять формулировки, не задевая сценарии, и держать все ответы в одном месте.
+ */
 @Component
 @RequiredArgsConstructor
 @Slf4j
@@ -74,14 +80,32 @@ public class HelpHandler {
     private final KeyboardFactory keyboardFactory;
     private final CallbackSupport callbackSupport;
 
+    /*
+     * Отправляет меню помощи новым сообщением.
+     *
+     * Используется для команды /help, когда редактировать нечего:
+     * команда приходит текстом, а не нажатием на кнопку.
+     */
     public void sendHelp(Long chatId) {
         botSender.send(chatId, HELP_MENU_TEXT, keyboardFactory.getHelpMenuKeyboard());
     }
 
+    /*
+     * Показывает меню помощи по нажатию «Помощь» или «Назад».
+     *
+     * Редактирует текущее сообщение, чтобы не плодить дубли в истории чата.
+     */
     public void handleMenu(CallbackQuery callbackQuery) {
         editHelpMessage(callbackQuery, HELP_MENU_TEXT, keyboardFactory.getHelpMenuKeyboard());
     }
 
+    /*
+     * Показывает выбранный раздел помощи.
+     *
+     * Разбор идёт по точному значению callback. Неизвестное значение не считается
+     * ошибкой пользователя: логируем и оставляем текущий экран — вероятно, кнопка
+     * осталась в старом сообщении после обновления бота.
+     */
     public void handleHelp(CallbackQuery callbackQuery, String data) {
         switch (data) {
             case CallbackData.HELP_GENERAL ->
@@ -98,6 +122,14 @@ public class HelpHandler {
         }
     }
 
+    /*
+     * Обновляет сообщение помощи, а при невозможности отправляет новое.
+     *
+     * Здесь своя реализация, а не CallbackSupport#editOrSend, потому что
+     * нужно ещё обязательно ответить на callback. Заодно обрабатывается редкий
+     * случай, когда у callback нет сообщения (например, кнопка в inline-режиме):
+     * тогда показываем текст новым сообщением по chatId пользователя.
+     */
     private void editHelpMessage(CallbackQuery callbackQuery,
                                  String text,
                                  InlineKeyboardMarkup keyboard) {

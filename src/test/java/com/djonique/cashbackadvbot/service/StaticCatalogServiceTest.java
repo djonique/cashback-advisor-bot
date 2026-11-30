@@ -22,6 +22,13 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+/*
+ * Тесты StaticCatalogService: индексы поиска по категориям и MCC.
+ *
+ * Проверяются три индекса, которые строятся один раз при старте:
+ * «название/алиас → категории», «MCC → пары банк↔категория» и
+ * «MCC → исключённые банки». После прогрева поиск не делает запросов в БД.
+ */
 @ExtendWith(MockitoExtension.class)
 class StaticCatalogServiceTest {
 
@@ -39,6 +46,10 @@ class StaticCatalogServiceTest {
     @InjectMocks
     private StaticCatalogService service;
 
+    /*
+     * Поиск по названию и алиасу не зависит от регистра и пробелов.
+     * Короткий фрагмент («па») не должен находить категорию — сравнение точное.
+     */
     @Test
     void shouldResolveCategoriesByNameAndAliasIgnoringCaseAndSpaces() {
         Category supermarkets = category(10L, "Супермаркеты");
@@ -55,6 +66,10 @@ class StaticCatalogServiceTest {
         assertThat(service.findCategoryIds(null)).isEmpty();
     }
 
+    /*
+     * Один алиас может ссылаться на несколько категорий — индекс хранит набор,
+     * и обе категории должны вернуться.
+     */
     @Test
     void shouldMergeSeveralCategoriesForSameAlias() {
         Category first = category(10L, "Супермаркеты");
@@ -69,6 +84,11 @@ class StaticCatalogServiceTest {
         assertThat(service.findCategoryIds("еда")).containsExactlyInAnyOrder(10L, 20L);
     }
 
+    /*
+     * MCC-индексы: один код может вести к нескольким парам банк↔категория,
+     * а исключения банков хранятся отдельно. Пустой или null набор
+     * кодов — пустой результат без обращения к индексу.
+     */
     @Test
     void shouldBuildMccPairsAndExclusionsFromWarmedCache() {
         when(categoryRepository.findAllWithAliases()).thenReturn(List.of());
@@ -91,11 +111,13 @@ class StaticCatalogServiceTest {
         assertThat(service.findExcludedBankIds(null)).isEmpty();
     }
 
+    // Заглушка для тестов, которым важны только категории: MCC-таблицы пустые.
     private void stubEmptyMccCatalog() {
         when(bankCategoryMccRepository.findAllWithRefs()).thenReturn(List.of());
         when(bankExcludedMccRepository.findAllWithBank()).thenReturn(List.of());
     }
 
+    // Собирает категорию с id, slug и названием.
     private Category category(Long id, String name) {
         Category category = new Category();
         category.setId(id);
@@ -104,12 +126,14 @@ class StaticCatalogServiceTest {
         return category;
     }
 
+    // Собирает алиас категории.
     private CategoryAlias alias(String value) {
         CategoryAlias alias = new CategoryAlias();
         alias.setAlias(value);
         return alias;
     }
 
+    // Собирает запись «MCC относится к паре банк↔категория».
     private BankCategoryMcc mcc(String mccCode, Long bankId, Long categoryId) {
         Bank bank = new Bank();
         bank.setId(bankId);
@@ -124,6 +148,7 @@ class StaticCatalogServiceTest {
         return mcc;
     }
 
+    // Собирает запись «банк исключил MCC из кешбэка».
     private BankExcludedMcc excluded(String mccCode, Long bankId) {
         Bank bank = new Bank();
         bank.setId(bankId);

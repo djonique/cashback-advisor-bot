@@ -21,6 +21,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+/*
+ * Тесты BankCatalogService: прогрев кэша справочника банков.
+ *
+ * Ключевое требование — после warmUpCache() ни один метод не должен
+ * ходить в БД. Именно это проверяют verifyNoMoreInteractions: если
+ * появится лишний запрос на каждое нажатие кнопки, тест упадёт.
+ */
 @ExtendWith(MockitoExtension.class)
 class BankCatalogServiceTest {
 
@@ -33,6 +40,10 @@ class BankCatalogServiceTest {
     @InjectMocks
     private BankCatalogService service;
 
+    /*
+     * Один прогрев — и все ответы из памяти: список банков, категории банка,
+     * проверка существования и пустые ответы для неизвестных id.
+     */
     @Test
     void shouldServeCatalogsFromWarmedCacheWithoutDatabaseCalls() {
         Bank sber = bank(1L);
@@ -73,6 +84,9 @@ class BankCatalogServiceTest {
     /*
      * Переключение категории в мастере и сохранение настроек проверяют
      * принадлежность по кэшу: отдельного запроса в bank_category нет.
+     *
+     * Это важно для отзывчивости: проверка выполняется на каждое нажатие
+     * кнопки категории, и запрос в БД здесь был бы лишним.
      */
     @Test
     void shouldAnswerCategoryMembershipFromCacheWithoutDatabaseCalls() {
@@ -95,12 +109,14 @@ class BankCatalogServiceTest {
         verifyNoMoreInteractions(bankCategoryRepository);
     }
 
+    // Собирает минимальную сущность банка для теста.
     private Bank bank(Long id) {
         Bank bank = new Bank();
         bank.setId(id);
         return bank;
     }
 
+    // Собирает категорию справочника.
     private Category category(Long id, String slug, String name) {
         Category category = new Category();
         category.setId(id);
@@ -109,6 +125,10 @@ class BankCatalogServiceTest {
         return category;
     }
 
+    /*
+     * Собирает связь «банк + категория» с необязательным локальным названием.
+     * Локальное название переопределяет общее имя категории в меню.
+     */
     private BankCategory bankCategory(Bank bank, Category category, String localName) {
         BankCategory bankCategory = new BankCategory();
         bankCategory.setBank(bank);

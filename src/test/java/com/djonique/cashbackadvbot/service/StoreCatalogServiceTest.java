@@ -14,6 +14,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/*
+ * Тесты StoreCatalogService: индекс «название/алиас → магазины».
+ *
+ * Поиск намеренно точный, а не по подстроке: «сам» не должен находить
+ * «Самокат». Иначе любой короткий ввод находил бы случайный магазин и
+ * рекомендация была бы неверной.
+ */
 @ExtendWith(MockitoExtension.class)
 class StoreCatalogServiceTest {
 
@@ -23,6 +30,10 @@ class StoreCatalogServiceTest {
     @InjectMocks
     private StoreCatalogService service;
 
+    /*
+     * Регистр и пробелы не важны: «  ПЯТЁРОЧКА  » и «pYaterochka» находят
+     * один и тот же магазин.
+     */
     @Test
     void shouldFindByNameAndAliasIgnoringCaseAndSpaces() {
         Store store = store("Пятёрочка", "пятерочка, pyaterochka");
@@ -35,6 +46,7 @@ class StoreCatalogServiceTest {
         assertThat(service.findByNameOrAlias("магнит")).isEmpty();
     }
 
+    // Проверка на отсутствие частичного совпадения: «сам» — не «Самокат».
     @Test
     void shouldMatchOnlyFullNameOrAlias_notPartOfName() {
         Store store = store("Самокат", "самокат, samokat");
@@ -46,6 +58,10 @@ class StoreCatalogServiceTest {
         assertThat(service.findByNameOrAlias("самокат")).containsExactly(store);
     }
 
+    /*
+     * Один алиас может принадлежать нескольким магазинам. Индекс хранит набор,
+     * поэтому оба магазина попадут в ответ.
+     */
     @Test
     void shouldReturnAllStoresSharingAlias() {
         Store first = store("Пятёрочка", "пятерочка");
@@ -57,6 +73,10 @@ class StoreCatalogServiceTest {
         assertThat(service.findByNameOrAlias("пятерочка")).containsExactly(first, second);
     }
 
+    /*
+     * Магазин без алиасов должен находиться по названию, а пустой ввод —
+     * ничего не находить (пустой ключ в индекс не попадает).
+     */
     @Test
     void shouldLoadStoreWithoutAliases() {
         Store store = store("Самокат", null);
@@ -68,6 +88,10 @@ class StoreCatalogServiceTest {
         assertThat(service.findByNameOrAlias("")).isEmpty();
     }
 
+    /*
+     * Пустая таблица — валидный каталог. Сервис не должен падать и обязан
+     * отвечать пустым списком на любой запрос.
+     */
     @Test
     void shouldLoadCatalogOnStartup() {
         when(storeRepository.findAllWithCategory()).thenReturn(List.of());
@@ -78,6 +102,7 @@ class StoreCatalogServiceTest {
         assertThat(service.findByNameOrAlias("любой")).isEmpty();
     }
 
+    // Собирает магазин с названием, алиасами и фиксированным MCC.
     private Store store(String name, String aliases) {
         Store store = new Store();
         store.setName(name);

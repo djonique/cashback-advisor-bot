@@ -13,6 +13,16 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
+/*
+ * Тесты фонового разбора очереди платежей (PaymentInboxProcessor).
+ *
+ * Здесь важна не столько «счастливая» обработка, сколько поведение при сбоях:
+ *
+ * - ошибка учёта платежа оставляет строку необработанной — деньги уже
+ *       списаны, событие нельзя терять;
+ * - ошибка благодарности не должна отменять уже записанный платёж;
+ * - одна «отравленная» запись не блокирует остальные.
+ */
 @ExtendWith(MockitoExtension.class)
 class PaymentInboxProcessorTest {
 
@@ -28,6 +38,7 @@ class PaymentInboxProcessorTest {
     @InjectMocks
     private PaymentInboxProcessor processor;
 
+    // Первая обработка платежа: учитываем, ставим отметку и благодарим.
     @Test
     void shouldMarkProcessedAndThank_whenPaymentRegisteredFirstTime() {
         PaymentInbox inbox = inbox(10L, 555L, "charge-1", "RUB");
@@ -40,6 +51,10 @@ class PaymentInboxProcessorTest {
         verify(paymentNotifier).sendThanks(555L, "RUB", "charge-1");
     }
 
+    /*
+     * Платёж уже был записан (повторная доставка update). Отмечаем обработанным,
+     * но не благодарим второй раз — иначе пользователь получит два «спасибо».
+     */
     @Test
     void shouldMarkProcessedWithoutThanks_whenPaymentWasAlreadyRegistered() {
         PaymentInbox inbox = inbox(10L, 555L, "charge-1", "RUB");
@@ -52,6 +67,10 @@ class PaymentInboxProcessorTest {
         verifyNoInteractions(paymentNotifier);
     }
 
+    /*
+     * Учёт упал (например, БД недоступна) — отметку не ставим. Следующий проход
+     * повторит попытку; потерять уже оплаченный платёж нельзя.
+     */
     @Test
     void shouldKeepInboxUnprocessed_whenProcessingFails() {
         PaymentInbox inbox = inbox(10L, 555L, "charge-1", "RUB");
@@ -65,6 +84,10 @@ class PaymentInboxProcessorTest {
         verifyNoInteractions(paymentNotifier);
     }
 
+    /*
+     * Сбой одного платежа не должен прерывать пачку: здоровый платёж
+     * обрабатывается и отмечается.
+     */
     @Test
     void shouldContinueWithNextPayment_whenOneFails() {
         PaymentInbox broken = inbox(10L, 555L, "charge-1", "RUB");
@@ -80,6 +103,10 @@ class PaymentInboxProcessorTest {
         verify(paymentNotifier).sendThanks(666L, "XTR", "charge-2");
     }
 
+    /*
+     * Telegram может не принять благодарность. Платёж к этому моменту уже
+     * записан, поэтому просто идём дальше, не отмечая его повторно.
+     */
     @Test
     void shouldContinueWithNextPayment_whenThanksDeliveryFails() {
         PaymentInbox first = inbox(10L, 555L, "charge-1", "RUB");
@@ -98,6 +125,7 @@ class PaymentInboxProcessorTest {
         verify(paymentNotifier).sendThanks(666L, "RUB", "charge-2");
     }
 
+    // Пустая очередь — дешёвый выход без обращений к платёжным сервисам.
     @Test
     void shouldNotTouchAnything_whenNoPendingPayments() {
         when(paymentInboxService.findPending()).thenReturn(List.of());
@@ -108,6 +136,10 @@ class PaymentInboxProcessorTest {
         verify(paymentInboxService, never()).markProcessed(anyLong());
     }
 
+    /*
+     * Собирает строку очереди с минимальным набором полей, который читает
+     * обработчик.
+     */
     private PaymentInbox inbox(Long id, Long chatId, String chargeId, String currency) {
         PaymentInbox inbox = new PaymentInbox();
         inbox.setId(id);

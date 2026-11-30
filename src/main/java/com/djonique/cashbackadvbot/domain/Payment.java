@@ -7,6 +7,14 @@ import lombok.Setter;
 
 import java.time.Instant;
 
+/*
+ * Успешный донат после бизнес-обработки — строка таблицы payment.
+ *
+ * Отличие от PaymentInbox: inbox фиксирует сырое событие от Telegram как можно
+ * раньше, а Payment — уже подтверждённый факт, привязанный к пользователю.
+ * Запись создаётся только после того, как inbox-строка обработана, поэтому здесь
+ * нет «полуплатежей».
+ */
 @Entity
 @Table(name = "payment")
 @Getter
@@ -22,6 +30,10 @@ public class Payment {
     @JoinColumn(name = "user_id", nullable = false)
     private AppUser user;
 
+    /*
+     * Идентификатор списания Telegram. Уникален: повторная обработка того же
+     * successful_payment не должна начислить донат дважды.
+     */
     @Column(name = "telegram_payment_charge_id", nullable = false, length = 255)
     private String telegramPaymentChargeId;
 

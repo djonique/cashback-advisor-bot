@@ -24,6 +24,22 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+/*
+ * Донаты: выставление счёта, проверка перед оплатой и запись успешного платежа.
+ *
+ * Жизненный цикл платежа в Telegram состоит из трёх событий, и каждому здесь
+ * соответствует метод:
+ *
+ * - sendFiatInvoice/sendStarsInvoice — бот отправляет счёт и сохраняет
+ *       payment_invoice со статусом CREATED;
+ * - validatePreCheckout — Telegram спрашивает «подтверждаешь?»,
+ *       мы сверяем сумму/валюту/чат/свежесть счёта;
+ * - processPayment — приходит successful_payment, и мы
+ *       идемпотентно пишем payment.
+ *
+ * Ключевая идея: доверять можно только своей БД, а не данным из update, поэтому
+ * сумма и валюта всегда сверяются с сохранённым счётом.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -45,6 +61,19 @@ public class PaymentService {
     private final TelegramApiExecutor telegramApiExecutor;
     private final Clock clock;
 
+    /*
+     * Выставляет счёт в рублях.
+     *
+     * Telegram принимает суммы в копейках, поэтому умножаем на 100. Делаем это
+     * через Math#multiplyExact: при абсурдной сумме будет исключение,
+     * а не тихое переполнение int и счёт на неправильные деньги.
+     *
+     * Параметр chatId: кому выставить счёт
+     * Параметр title: заголовок и подпись цены
+     * Параметр amountRub: сумма в рублях
+     * Параметр sender: бот, через который отправляем
+     * Возвращает: true, если Telegram принял счёт
+     */
     public boolean sendFiatInvoice(Long chatId, String title, int amountRub, AbsSender sender) {
         int amountMinor;
         try {
@@ -58,6 +87,17 @@ public class PaymentService {
                 FIAT_CURRENCY, paymentProperties.providerToken(), sender);
     }
 
+    /*
+     * Выставляет счёт в Telegram Stars (XTR).
+     *
+     * Сумма уже в «звёздах», поэтому на 100 не умножаем. Провайдер для звёзд —
+     * служебный токен xtr; это особенность Telegram, а не наша настройка.
+     *
+     * Параметр chatId: кому выставить счёт
+     * Параметр title: заголовок счёта
+     * Параметр amountStars: сумма в звёздах
+     * Параметр sender: бот, через который отправляем
+     */
     public boolean sendStarsInvoice(Long chatId, String title, int amountStars, AbsSender sender) {
         return sendInvoice(chatId, title, STARS_PRICE_LABEL, amountStars,
                 STARS_CURRENCY, STARS_PROVIDER_TOKEN, sender);
@@ -174,6 +214,13 @@ public class PaymentService {
                 payment.getInvoicePayload());
     }
 
+    /*
+     * Сохраняет счёт ДО отправки в Telegram.
+     *
+     * Порядок принципиален: если сначала отправить счёт, а потом упасть на записи,
+     * пользователь сможет оплатить счёт, которого мы не знаем, и
+     * validatePreCheckout его отклонит. Сначала запись — потом отправка.
+     */
     private PaymentInvoice createInvoice(Long chatId, String payload, long amount, String currency) {
         PaymentInvoice invoice = new PaymentInvoice();
         invoice.setPayload(payload);
@@ -185,6 +232,14 @@ public class PaymentService {
         return paymentInvoiceRepository.save(invoice);
     }
 
+    /*
+     * Удаляет счёт, который не удалось отправить.
+     *
+     * Иначе в payment_invoice копились бы «мёртвые» CREATED-записи,
+     * и по ним нельзя было бы отличить реально выставленный счёт от неудачной попытки.
+     * Ошибку удаления только логируем: платёж уже не состоится, и падать из-за
+     * уборки нельзя.
+     */
     private void deleteInvoiceQuietly(PaymentInvoice invoice) {
         if (invoice == null || invoice.getId() == null) {
             return;

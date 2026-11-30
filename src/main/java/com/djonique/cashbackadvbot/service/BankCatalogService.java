@@ -60,15 +60,40 @@ public class BankCatalogService {
                 grouped.values().stream().mapToInt(List::size).sum());
     }
 
+    /*
+     * Банки в порядке отображения для главного меню.
+     *
+     * Отдаём уже готовый неизменяемый список: сортировка сделана один раз при
+     * прогреве по display_order, поэтому меню не зависит от порядка строк
+     * в таблице и не сортирует список на каждый вызов.
+     */
     public List<BankDto> getBanksOrdered() {
         return banksCache;
     }
 
+    /*
+     * Проверяет, что банк существует в справочнике.
+     *
+     * Нужно перед стартом мастера: bankId приходит из callback-данных,
+     * которые могли устареть, если банк убрали миграцией. Без проверки мастер
+     * дошёл бы до сохранения и упал на внешнем ключе.
+     *
+     * Параметр bankId: id из callback; null считается отсутствующим
+     */
     public boolean isBankMissing(Long bankId) {
         return bankId == null
                 || banksCache.stream().noneMatch(bank -> bankId.equals(bank.id()));
     }
 
+    /*
+     * Категории, которые предлагает конкретный банк.
+     *
+     * Читается из кэша, поэтому вызывать можно на каждое нажатие кнопки.
+     * Пустой список — нормальный ответ для неизвестного банка: хендлер покажет
+     * пустое меню, а не упадёт.
+     *
+     * Параметр bankId: id банка; null даёт пустой список
+     */
     public List<BankCategoryDto> getBankCategories(Long bankId) {
         if (bankId == null) {
             return List.of();
@@ -87,6 +112,13 @@ public class BankCatalogService {
                         .anyMatch(bankCategory -> categoryId.equals(bankCategory.id()));
     }
 
+    /*
+     * Множество id категорий банка — для быстрой проверки при сохранении.
+     *
+     * Возвращает именно id категорий (а не связей), потому что в
+     * user_bank_selection хранится category_id. Неизменяемое
+     * множество защищает кэш от случайной модификации вызывающим кодом.
+     */
     public Set<Long> categoryIdsOfBank(Long bankId) {
         return getBankCategories(bankId).stream()
                 .map(BankCategoryDto::id)
@@ -107,6 +139,12 @@ public class BankCatalogService {
                 .findFirst();
     }
 
+    /*
+     * Сужает сущность до данных кнопки.
+     *
+     * Заодно это точка, где кэш перестаёт зависеть от JPA: дальше в памяти лежат
+     * только значения, и никакие ленивые связи не могут «выстрелить» вне транзакции.
+     */
     private BankDto toBankDto(Bank bank) {
         return new BankDto(bank.getId(), bank.getName());
     }

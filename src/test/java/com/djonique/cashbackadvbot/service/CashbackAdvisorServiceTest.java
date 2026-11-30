@@ -20,6 +20,22 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/*
+ * Тесты CashbackAdvisorService — ядра рекомендаций.
+ *
+ * Алгоритм отвечает на вопрос «какой картой платить», и почти каждая ошибка
+ * здесь видна пользователю как неверный совет. Поэтому тесты разбиты по
+ * веткам принятия решения:
+ *
+ * - MCC-код: пара «банк ↔ категория» должна совпасть с выбором пользователя,
+ *       а исключения банка — отсечь ложное совпадение;
+ * - «Все покупки»: фолбэк, когда у MCC нет категории, но банк его принимает;
+ * - поиск по названию магазина или категории;
+ * - свёртка результатов: один банк — одна строка с лучшим процентом.
+ *
+ * Внешние справочники подменяются моками: тест проверяет логику сопоставления,
+ * а не содержимое таблиц (для этого есть интеграционные тесты).
+ */
 @ExtendWith(MockitoExtension.class)
 class CashbackAdvisorServiceTest {
 
@@ -37,6 +53,10 @@ class CashbackAdvisorServiceTest {
     @InjectMocks
     private CashbackAdvisorService service;
 
+    /*
+     * MCC относится к категории другого банка — советовать нечего.
+     * Это базовая проверка ключа сопоставления: совпадать должны оба id.
+     */
     @Test
     void shouldNotRecommend_whenMccBelongsToAnotherBank() {
         when(selectionService.getActiveSelections(1L))
@@ -51,6 +71,10 @@ class CashbackAdvisorServiceTest {
         assertThat(result).isEmpty();
     }
 
+    /*
+     * «Счастливый путь» для MCC: банк и категория совпали, в ответ попадают
+     * название банка, категории и процент пользователя.
+     */
     @Test
     void shouldRecommend_whenBankAndCategoryMatch() {
         when(selectionService.getActiveSelections(1L))
@@ -70,6 +94,11 @@ class CashbackAdvisorServiceTest {
                 });
     }
 
+    /*
+     * Банк исключил этот MCC из кешбэка — даже при совпадении категории
+     * рекомендация запрещена. Без этой проверки пользователь получил бы
+     * обещанный процент, который банк не начислит.
+     */
     @Test
     void shouldNotRecommend_whenMccExcludedForBank() {
         when(selectionService.getActiveSelections(1L))
@@ -84,6 +113,11 @@ class CashbackAdvisorServiceTest {
         assertThat(result).isEmpty();
     }
 
+    /*
+     * У MCC нет привязки к категории, но у банка выбраны «Все покупки» и он
+     * не исключил код — это и есть сценарий фолбэка, ради которого существует
+     * категория all_purchases.
+     */
     @Test
     void shouldRecommendAllPurchases_whenMccIsNotExcluded() {
         when(selectionService.getActiveSelections(1L))
@@ -103,6 +137,10 @@ class CashbackAdvisorServiceTest {
                 });
     }
 
+    /*
+     * Фолбэк «Все покупки» тоже подчиняется исключениям банка: если MCC
+     * исключён, общая ставка на него не действует.
+     */
     @Test
     void shouldNotRecommendAllPurchases_whenMccExcludedForBank() {
         when(selectionService.getActiveSelections(1L))
@@ -117,6 +155,10 @@ class CashbackAdvisorServiceTest {
         assertThat(result).isEmpty();
     }
 
+    /*
+     * У банка есть и категория (3%), и «Все покупки» (7%). Пользователю нужен
+     * лучший вариант, поэтому остаётся «Все покупки» — 7% выгоднее.
+     */
     @Test
     void shouldKeepAllPurchases_whenItsPercentIsHigherThanCategoryPercent() {
         when(selectionService.getActiveSelections(1L))
@@ -137,6 +179,10 @@ class CashbackAdvisorServiceTest {
                 });
     }
 
+    /*
+     * Поиск по названию магазина: магазин найден, но у его MCC нет
+     * категорийной привязки — срабатывает фолбэк «Все покупки».
+     */
     @Test
     void shouldRecommendAllPurchases_whenStoreMccHasNoCategoryMapping() {
         when(selectionService.getActiveSelections(1L))
@@ -160,6 +206,10 @@ class CashbackAdvisorServiceTest {
                 });
     }
 
+    /*
+     * Поиск по категории: результаты сортируются по проценту по убыванию,
+     * чтобы самая выгодная карта была первой. Порядок — часть контракта ответа.
+     */
     @Test
     void shouldSortByPercentDescending_whenSearchingByCategory() {
         when(selectionService.getActiveSelections(1L))
@@ -177,6 +227,11 @@ class CashbackAdvisorServiceTest {
                 .containsExactly(new BigDecimal("10"), new BigDecimal("7"), new BigDecimal("3"));
     }
 
+    /*
+     * Один банк может попасть в выдачу несколько раз — по разным категориям.
+     * Свёртка оставляет только лучший процент, иначе пользователь увидел бы
+     * один и тот же банк дважды и не понял, какой вариант выбрать.
+     */
     @Test
     void shouldKeepOnlyBestPercent_whenSameBankMatchesSeveralCategories() {
         when(selectionService.getActiveSelections(1L))
@@ -196,6 +251,11 @@ class CashbackAdvisorServiceTest {
                 });
     }
 
+    /*
+     * Название магазина превращается в MCC, и дальше работает обычное
+     * сопоставление по коду. Это основной путь для пользователя: он вводит
+     * «Пятёрочка», а не «5411».
+     */
     @Test
     void shouldRecommendByStoreMcc_whenStoreFound() {
         when(selectionService.getActiveSelections(1L))
@@ -219,6 +279,11 @@ class CashbackAdvisorServiceTest {
                 });
     }
 
+    /*
+     * Один MCC обслуживает несколько категорий (например, 3990 — и «Такси»,
+     * и что-то ещё). Если у магазина известна категория, она сужает выбор,
+     * чтобы советовали именно «Такси», а не случайную соседнюю категорию.
+     */
     @Test
     void shouldNarrowByStoreCategory_whenMccIsSharedBySeveralCategories() {
         when(selectionService.getActiveSelections(1L))
@@ -248,6 +313,11 @@ class CashbackAdvisorServiceTest {
                 });
     }
 
+    /*
+     * У магазина есть категория, но MCC не привязан ни к одной категории банка.
+     * Сужать нечем и фолбэка «Все покупки» нет — честный пустой ответ вместо
+     * выдуманной рекомендации.
+     */
     @Test
     void shouldNotMatchStoreCategory_whenStoreMccHasNoCategoryMapping() {
         when(selectionService.getActiveSelections(1L))
@@ -271,6 +341,11 @@ class CashbackAdvisorServiceTest {
         assertThat(result).isEmpty();
     }
 
+    /*
+     * Поиск по названию категории («продукты»): в выдачу попадают и точные
+     * совпадения категории, и «Все покупки» других банков — общая ставка
+     * тоже применима к покупке.
+     */
     @Test
     void shouldRecommendAllPurchases_whenSearchingByCategoryName() {
         when(selectionService.getActiveSelections(1L))
@@ -289,6 +364,10 @@ class CashbackAdvisorServiceTest {
                 .containsExactly("Category10", "Все покупки");
     }
 
+    /*
+     * Текст не совпал ни с магазином, ни с категорией. Даже наличие
+     * «Все покупки» не даёт права советовать: непонятный запрос — пустой ответ.
+     */
     @Test
     void shouldNotRecommendAnything_whenTextMatchesNoStoreAndNoCategory() {
         when(selectionService.getActiveSelections(1L))
@@ -303,6 +382,11 @@ class CashbackAdvisorServiceTest {
         assertThat(result).isEmpty();
     }
 
+    /*
+     * Спецсимволы SQL (%, _) не должны трактоваться как
+     * шаблоны поиска. Текст передаётся в справочник как есть — без экранирования
+     * на уровне сервиса, потому что сравнение там точное.
+     */
     @Test
     void shouldPassSpecialCharactersToCategoryLookup() {
         when(selectionService.getActiveSelections(1L))
@@ -317,12 +401,18 @@ class CashbackAdvisorServiceTest {
         verify(staticCatalogService).findCategoryIds("50%_!");
     }
 
+    /*
+     * Поиск магазина точный, а не по подстроке: «сам» не равно «Самокат».
+     * Это защищает от ложных советов по обрывкам названий.
+     */
     @Test
     void shouldNotMatchStore_whenCatalogHasNoExactMatch() {
         when(selectionService.getActiveSelections(1L))
                 .thenReturn(List.of(allPurchases(1L, "5")));
-        // Каталог отдаёт только точные совпадения по названию/алиасу:
-        // «сам» не равен «Самокат», поэтому поиск уходит в категории.
+        /*
+         * Каталог отдаёт только точные совпадения по названию/алиасу:
+         * «сам» не равен «Самокат», поэтому поиск уходит в категории.
+         */
         when(storeCatalogService.findByNameOrAlias("сам"))
                 .thenReturn(List.of());
         when(staticCatalogService.findCategoryIds("сам"))
@@ -331,6 +421,10 @@ class CashbackAdvisorServiceTest {
         assertThat(service.recommend(1L, "сам")).isEmpty();
     }
 
+    /*
+     * Алиас магазина ищется без учёта регистра: «ПАПА ДЖОНС» находит
+     * «Papa John’s» через алиас, и рекомендация строится по его MCC.
+     */
     @Test
     void shouldMatchStoreByAliasCaseInsensitively() {
         when(selectionService.getActiveSelections(1L))
@@ -355,10 +449,12 @@ class CashbackAdvisorServiceTest {
                 });
     }
 
+    // Собирает ключ «банк + категория» для мока MCC-справочника.
     private BankCategoryKey pair(Long bankId, Long categoryId) {
         return new BankCategoryKey(bankId, categoryId);
     }
 
+    // Собирает выбор пользователя по конкретной категории.
     private ActiveSelectionDto selection(Long bankId, Long categoryId, String percent) {
         return new ActiveSelectionDto(
                 bankId,
@@ -369,6 +465,7 @@ class CashbackAdvisorServiceTest {
                 new BigDecimal(percent));
     }
 
+    // Собирает выбор «Все покупки» — категорию с фиксированным id 100.
     private ActiveSelectionDto allPurchases(Long bankId, String percent) {
         return new ActiveSelectionDto(
                 bankId,

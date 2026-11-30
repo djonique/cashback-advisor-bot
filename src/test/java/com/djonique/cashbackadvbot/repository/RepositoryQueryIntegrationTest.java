@@ -20,6 +20,14 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/*
+ * Интеграционные тесты запросов на реальной PostgreSQL-схеме (профиль local).
+ *
+ * Юнит-тесты с Mockito не видят главного: корректно ли JPQL/native SQL
+ * работают с фактическими таблицами, entity graph и оптимистичной версией.
+ * Здесь проверяются именно те места, где ошибка проявляется только на живой БД:
+ * загрузка связей, идемпотентные вставки, upsert и порядок очереди.
+ */
 @Tag("integration")
 @ActiveProfiles("local")
 @SpringBootTest(properties = {
@@ -61,11 +69,17 @@ class RepositoryQueryIntegrationTest {
     @Autowired
     private EntityManager entityManager;
 
+    /*
+     * Справочные запросы должны работать на реальных миграционных данных:
+     * категории с алиасами, магазины с категориями, регистронезависимый поиск.
+     */
     @Test
     void shouldExecuteCatalogQueries() {
         assertThat(bankCategoryRepository.findAllWithRefs()).isNotEmpty();
-        // Кэш поиска прогревается при старте контекста из тех же таблиц:
-        // проверяем, что регистронезависимый поиск работает на реальных данных.
+        /*
+         * Кэш поиска прогревается при старте контекста из тех же таблиц:
+         * проверяем, что регистронезависимый поиск работает на реальных данных.
+         */
         assertThat(staticCatalogService.findCategoryIds("Супермаркеты")).isNotEmpty();
         assertThat(staticCatalogService.findCategoryIds("продукты")).isNotEmpty();
         assertThat(staticCatalogService.findCategoryIds("па")).isEmpty();
@@ -81,11 +95,19 @@ class RepositoryQueryIntegrationTest {
                 .isEqualTo("5411");
     }
 
+    /*
+     * Запрос выборов использует entity graph: без него коллекции подтягивались
+     * бы лениво и падали бы вне транзакции при сборке текста.
+     */
     @Test
     void shouldExecuteSelectionQueryWithEntityGraph() {
         assertThat(userBankSelectionRepository.findAllByUserIdAndYearMonth(1L, "2026-11")).isNotNull();
     }
 
+    /*
+     * MCC-справочники и исключения читаются теми же запросами, что и при
+     * прогреве кэша; проверяем, что связи банка и категории доступны.
+     */
     @Test
     void shouldLoadMccMappingsAndExclusions() {
         assertThat(staticCatalogService.findPairsByMccCodes(Set.of("5411"))).isNotEmpty();
@@ -93,6 +115,11 @@ class RepositoryQueryIntegrationTest {
         assertThat(bankExcludedMccRepository.findAllWithBank()).isNotEmpty();
     }
 
+    /*
+     * @Version в user_state должен увеличиваться при изменении.
+     * Это основа оптимистичной блокировки: два параллельных callback'а не
+     * затрут контекст друг друга молча.
+     */
     @Test
     @Transactional
     void shouldIncrementUserStateVersion() {
@@ -114,6 +141,10 @@ class RepositoryQueryIntegrationTest {
         assertThat(state.getVersion()).isEqualTo(1L);
     }
 
+    /*
+     * Пагинация пользователей для рассылки: запрос должен быть валидным и
+     * возвращать страницу, а не весь список.
+     */
     @Test
     void shouldPageUsersById() {
         assertThat(appUserRepository.findAll(
@@ -121,6 +152,11 @@ class RepositoryQueryIntegrationTest {
                 .isNotNull();
     }
 
+    /*
+     * Идемпотентность платежа: повторная вставка того же Telegram charge id
+     * не создаёт дубль и возвращает 0. Именно на этом держится защита от
+     * повторной доставки successful_payment.
+     */
     @Test
     @Transactional
     void shouldInsertPaymentOnlyOnce() {
@@ -138,6 +174,15 @@ class RepositoryQueryIntegrationTest {
         assertThat(duplicate).isZero();
     }
 
+    /*
+     * upsert пользователя — самый тонкий native-запрос проекта.
+     *
+     * Hibernate 7 ищет в RETURNING все замапленные колонки, включая
+     * created_at, поэтому проверяется, что запрос не ломает транзакцию
+     * и возвращает заполненную сущность. Заодно фиксируются бизнес-дефолты
+     * нового пользователя и то, что null-username не затирает старое
+     * значение.
+     */
     @Test
     @Transactional
     void shouldUpsertUserWithoutAbortingTransaction() {
@@ -146,8 +191,10 @@ class RepositoryQueryIntegrationTest {
 
         // Hibernate 7 ищет в RETURNING все замапленные колонки, включая created_at.
         assertThat(created.getCreatedAt()).isNotNull();
-        // Новому пользователю месяц сразу помечен обработанным: напоминание
-        // в момент регистрации не нужно, первое придёт 1-го числа.
+        /*
+         * Новому пользователю месяц сразу помечен обработанным: напоминание
+         * в момент регистрации не нужно, первое придёт 1-го числа.
+         */
         assertThat(created.getLastNotifiedMonth()).matches("\\d{4}-\\d{2}");
         assertThat(created.isNotificationsEnabled()).isTrue();
         assertThat(created.getTimezone()).isEqualTo("Europe/Moscow");
@@ -169,6 +216,10 @@ class RepositoryQueryIntegrationTest {
                 .getSingleResult()).isEqualTo(1L);
     }
 
+    /*
+     * Строка FSM тоже создаётся идемпотентно и сразу с IDLE: после
+     * вставки её можно блокировать и обновлять.
+     */
     @Test
     @Transactional
     void shouldInsertUserStateOnlyOnce() {
@@ -185,6 +236,10 @@ class RepositoryQueryIntegrationTest {
         assertThat(created.getVersion()).isZero();
     }
 
+    /*
+     * Очередь платежей: выбираются только необработанные строки в порядке
+     * поступления, а повторная отметка не меняет уже обработанную запись.
+     */
     @Test
     @Transactional
     void shouldReturnOnlyUnprocessedPaymentInboxInArrivalOrder() {

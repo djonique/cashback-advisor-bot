@@ -7,6 +7,18 @@ import lombok.Setter;
 
 import java.time.Instant;
 
+/*
+ * Пользователь бота — одна строка таблицы app_user.
+ *
+ * Это корень почти всех связей: выборы категорий, состояние диалога и платежи
+ * ссылаются на него по user_id. Идентифицируем пользователя по
+ * telegram_chat_id, а не по username: username можно сменить в любой момент,
+ * а chatId остаётся стабильным ключом переписки.
+ *
+ * Lombok: только @Getter/@Setter/@NoArgsConstructor. @Data запрещён —
+ * он генерирует equals/hashCode по всем полям, а для JPA-сущности в связях
+ * это ломает работу прокси Hibernate и приводит к лишним SELECT'ам.
+ */
 @Entity
 @Table(name = "app_user")
 @Getter
@@ -18,6 +30,7 @@ public class AppUser {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Чат в Telegram: стабильный идентификатор пользователя во всех операциях бота.
     @Column(name = "telegram_chat_id", nullable = false)
     private Long telegramChatId;
 

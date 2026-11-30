@@ -13,9 +13,24 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+/*
+ * Пользователи бота.
+ *
+ * Здесь сосредоточена вся «неприятная» конкурентность: upsert по chatId и точечные
+ * UPDATE для рассылки. Обычный save() для этих задач не подходит —
+ * он делает SELECT + INSERT/UPDATE и проигрывает гонку повторной доставке.
+ */
 @Repository
 public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
+    /*
+     * Ищет пользователя по чату Telegram.
+     *
+     * Spring Data генерирует WHERE telegram_chat_id = ?; колонка уникальна,
+     * поэтому результат — Optional. В обычном пути регистрации этот метод
+     * не используется: там атомарный #upsert, а этот нужен для чтения
+     * уже известного пользователя.
+     */
     Optional<AppUser> findByTelegramChatId(Long telegramChatId);
 
     /*
@@ -98,6 +113,15 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     @Query("UPDATE AppUser u SET u.lastNotifiedMonth = :month WHERE u.id = :id")
     int markNotified(@Param("id") Long id, @Param("month") String month);
 
+    /*
+     * Помечает пользователя как заблокировавшего бота.
+     *
+     * Вызывается при 403 от Telegram. Отметка не удаляет выборы и не выключает
+     * напоминания навсегда: следующий upsert при обращении пользователя
+     * сбросит её в NULL, и рассылка снова начнёт его видеть.
+     *
+     * Параметр blockedAt: момент, когда Telegram вернул 403 (из Clock, не Instant.now())
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional
     @Query("UPDATE AppUser u SET u.telegramBlockedAt = :blockedAt WHERE u.id = :id")

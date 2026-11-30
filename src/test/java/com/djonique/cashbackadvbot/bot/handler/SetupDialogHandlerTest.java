@@ -25,6 +25,13 @@ import java.util.function.UnaryOperator;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+/*
+ * Тесты SetupDialogHandler: очередь ввода процентов и сохранение.
+ *
+ * Главная идея, которую защищают эти тесты: в БД попадает только полный набор
+ * процентов. Если хотя бы одна категория осталась без процента, сохранения нет —
+ * лучше попросить начать заново, чем записать половину.
+ */
 @ExtendWith(MockitoExtension.class)
 class SetupDialogHandlerTest {
 
@@ -46,6 +53,10 @@ class SetupDialogHandlerTest {
     @InjectMocks
     private SetupDialogHandler handler;
 
+    /*
+     * Первый вопрос должен содержать локальное название категории банка
+     * («Продукты»), а не общее имя справочника.
+     */
     @Test
     void shouldAskPercentWithLocalCategoryName() {
         UserRef user = user();
@@ -63,6 +74,11 @@ class SetupDialogHandlerTest {
                 isNull());
     }
 
+    /*
+     * Выбраны две категории, а процент есть только для одной — сохранение
+     * запрещено. Иначе в БД осталась бы категория без процента, и рекомендации
+     * по ней были бы бессмысленны.
+     */
     @Test
     void shouldNotSave_whenSomeSelectedCategoriesHaveNoPercent() {
         UserRef user = user();
@@ -81,6 +97,11 @@ class SetupDialogHandlerTest {
                 eq("Не удалось сохранить настройки, начните заново"), any());
     }
 
+    /*
+     * Параллельное сохранение из другого сообщения может нарушить уникальность
+     * (пользователь + банк + месяц). Ловим DataIntegrityViolationException
+     * и просим начать заново вместо показа «внутренней ошибки».
+     */
     @Test
     void shouldReportConflict_whenConcurrentInsertFails() {
         UserRef user = user();
@@ -101,6 +122,10 @@ class SetupDialogHandlerTest {
                 eq("Настройки изменились в другом сообщении, начните заново"), any());
     }
 
+    /*
+     * Нажали «Готово», ничего не отметив. Проценты спрашивать не для чего,
+     * поэтому сразу сообщаем об этом и не трогаем состояние.
+     */
     @Test
     void shouldNotAskPercent_whenNothingSelected() {
         UserRef user = user();
@@ -113,6 +138,10 @@ class SetupDialogHandlerTest {
                 eq("Вы ничего не выбрали"), any());
     }
 
+    /*
+     * Последний процент введён — очередь опустела, можно сохранять.
+     * Проверяется и вызов сервиса, и сброс состояния, и финальное сообщение.
+     */
     @Test
     void shouldSaveSelection_whenAllPercentsCollected() {
         UserRef user = user();
@@ -131,6 +160,11 @@ class SetupDialogHandlerTest {
                 eq("✅ Настройки сохранены!"), any());
     }
 
+    /*
+     * Имитирует updateContext: берёт переданную функцию и применяет её
+     * к подготовленному контексту. Так тест проверяет реальную логику
+     * applyPercent, не поднимая БД.
+     */
     private void stubUpdateContext(UserRef user, SelectionContext context) {
         when(userStateService.updateContext(eq(user.id()), eq(DialogState.ENTERING_PERCENT),
                 eq(SelectionContext.class), any()))
@@ -140,6 +174,7 @@ class SetupDialogHandlerTest {
                 });
     }
 
+    // Тестовый пользователь с минимальным набором полей.
     private UserRef user() {
         return new UserRef(1L, 100L, "Europe/Moscow", false);
     }

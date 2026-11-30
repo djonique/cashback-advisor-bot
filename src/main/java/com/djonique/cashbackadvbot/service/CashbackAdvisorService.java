@@ -13,6 +13,19 @@ import org.springframework.stereotype.Service;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/*
+ * Ядро рекомендации: по вводу пользователя выбирает, какая карта выгоднее.
+ *
+ * Алгоритм целиком опирается на память: выборы пользователя читаются одним
+ * запросом, а справочники (магазины, MCC, категории) уже лежат в кэшах.
+ * Поэтому ответ не зависит от количества запросов к БД на каждое сообщение.
+ *
+ * Логика в трёх шагах:
+ *
+ * - понять, что искать — MCC, магазин или категорию (#resolveTarget);
+ * - отфильтровать выборы пользователя, подходящие под цель (#matches);
+ * - оставить по одному лучшему предложению на банк и отсортировать по проценту.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -24,6 +37,20 @@ public class CashbackAdvisorService {
     private final StoreCatalogService storeCatalogService;
     private final StaticCatalogService staticCatalogService;
 
+    /*
+     * Подбирает карты для запроса пользователя.
+     *
+     * Возвращает пустой список в двух честных случаях: пустой ввод и отсутствие
+     * выборов за текущий месяц. Это не ошибка, а сигнал хендлеру показать
+     * «сначала настройте категории» или «ничего не найдено».
+     *
+     * Один банк может подойти по нескольким категориям, но пользователю нужен
+     * один лучший вариант на банк — иначе список дублировался бы и путал.
+     *
+     * Параметр userId: кому подбираем (его выборы и зона)
+     * Параметр input: MCC из четырёх цифр, название магазина или категории
+     * Возвращает: рекомендации по убыванию процента; пустой список, если подходящих нет
+     */
     public List<RecommendationDto> recommend(Long userId, String input) {
         if (input == null || input.isBlank()) {
             return List.of();
@@ -89,6 +116,18 @@ public class CashbackAdvisorService {
                 Set.of(), false, Set.of());
     }
 
+    /*
+     * Собирает цель поиска по наборам MCC-кодов.
+     *
+     * Здесь же применяется фильтр по категории магазина. Это важно для кодов
+     * вроде 3990, которые банк относит сразу к нескольким категориям:
+     * без сужения «Яндекс» мог бы порекомендовать кешбэк на такси вместо
+     * маркетплейса. Исключённые банки считаются заранее, чтобы #matches
+     * не ходил в справочник на каждую пару.
+     *
+     * Параметр mccCodes: коды, которые нужно покрыть
+     * Параметр categoryFilter: категории магазина; пусто — не сужаем
+     */
     private SearchTarget targetByMccCodes(Set<String> mccCodes, Set<Long> categoryFilter) {
         if (mccCodes.isEmpty()) {
             return new SearchTarget(Set.of(), Set.of(), true, Set.of());
@@ -103,6 +142,17 @@ public class CashbackAdvisorService {
         return new SearchTarget(Set.of(), allowedPairs, true, excludedBankIds);
     }
 
+    /*
+     * Проверяет, подходит ли выбор пользователя под цель поиска.
+     *
+     * Основное правило: пара «банк + категория» должна быть в допустимых парах
+     * для MCC либо категория должна совпасть по названию. Отдельная ветка —
+     * «Все покупки»: она подходит почти всегда, но с двумя оговорками:
+     *
+     * - для известного MCC банк не должен его исключать;
+     * - для текстового запроса текст должен был найти хотя бы одну категорию,
+     *       иначе «Все покупки» отвечали бы на любую опечатку.
+     */
     private boolean matches(ActiveSelectionDto selection, SearchTarget target) {
         if (target.allowedPairs().contains(new BankCategoryKey(selection.bankId(), selection.categoryId()))
                 || target.categoryIds().contains(selection.categoryId())) {
@@ -123,6 +173,13 @@ public class CashbackAdvisorService {
         return !target.categoryIds().isEmpty();
     }
 
+    /*
+     * Сравнивает проценты, считая null худшим значением.
+     *
+     * Зачем не BigDecimal#compareTo напрямую: у старых записей процент
+     * теоретически может быть null, и Comparator не должен падать.
+     * Возвращаем результат в духе Comparator: отрицательное — первый меньше.
+     */
     private int comparePercent(ActiveSelectionDto first, ActiveSelectionDto second) {
         if (first.percent() == null) {
             return second.percent() == null ? 0 : -1;
@@ -133,6 +190,12 @@ public class CashbackAdvisorService {
         return first.percent().compareTo(second.percent());
     }
 
+    /*
+     * Является ли выбор категорией «Все покупки».
+     *
+     * Сравниваем по slug, а не по названию: название банк может
+     * переименовать («Все покупки», «На всё»), а slug стабилен и живёт в миграции.
+     */
     private boolean isAllPurchases(ActiveSelectionDto selection) {
         return ALL_PURCHASES_SLUG.equals(selection.categorySlug());
     }

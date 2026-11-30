@@ -24,6 +24,15 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/*
+ * Тесты UserStateService: FSM-состояние и контекст диалога в БД.
+ *
+ * Здесь проверяются три вещи, от которых зависит весь мастер настройки:
+ *
+ * - отсутствие строки или неизвестное значение трактуются как IDLE;
+ * - строка состояния создаётся до блокирующего чтения, иначе блокировать нечего;
+ * - контекст обновляется в одной транзакции — без гонок между чтением и записью.
+ */
 @ExtendWith(MockitoExtension.class)
 class UserStateServiceTest {
 
@@ -36,6 +45,10 @@ class UserStateServiceTest {
     @InjectMocks
     private UserStateService userStateService;
 
+    /*
+     * Нет строки — значит пользователь не в сценарии. Возвращать null
+     * было бы опасно: каждый вызов пришлось бы оборачивать проверкой.
+     */
     @Test
     void shouldReturnIdle_whenStateDoesNotExist() {
         when(userStateRepository.findById(1L)).thenReturn(Optional.empty());
@@ -43,6 +56,10 @@ class UserStateServiceTest {
         assertThat(userStateService.getState(1L)).isEqualTo(DialogState.IDLE);
     }
 
+    /*
+     * В БД может оказаться значение, которого нет в enum (откат версии,
+     * ручная правка). Это не повод падать: трактуем как IDLE.
+     */
     @Test
     void shouldReturnIdle_whenStateIsUnknown() {
         UserState state = new UserState();
@@ -52,6 +69,7 @@ class UserStateServiceTest {
         assertThat(userStateService.getState(1L)).isEqualTo(DialogState.IDLE);
     }
 
+    // Сброс диалога — один DELETE по пользователю, без чтения строки.
     @Test
     void shouldDeleteStateByUserId() {
         userStateService.clearState(1L);
@@ -59,6 +77,10 @@ class UserStateServiceTest {
         verify(userStateRepository).deleteByUserId(1L);
     }
 
+    /*
+     * updateContext должен прочитать строку с блокировкой, применить
+     * переданную функцию и сохранить и новое состояние, и новый JSON-контекст.
+     */
     @Test
     void shouldUpdateContextInSingleTransaction() {
         UserState state = new UserState();
@@ -80,6 +102,11 @@ class UserStateServiceTest {
         verify(userStateRepository).save(state);
     }
 
+    /*
+     * Порядок принципиален: insertIfAbsent выполняется до
+     * findByIdForUpdate. Если сначала читать, у нового пользователя
+     * нечего блокировать, и два параллельных update создали бы две строки.
+     */
     @Test
     void shouldInsertStateRowBeforeLock_whenStateDoesNotExist() {
         UserState state = new UserState();
@@ -94,6 +121,11 @@ class UserStateServiceTest {
         verify(userStateRepository).save(state);
     }
 
+    /*
+     * Если после вставки строки всё равно нет, это ошибка схемы/БД. Падаем
+     * сразу с понятным сообщением, а не получаем NullPointerException
+     * где-то ниже.
+     */
     @Test
     void shouldFailFast_whenStateRowStillMissingAfterInsert() {
         when(userStateRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());

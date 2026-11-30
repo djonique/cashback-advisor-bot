@@ -25,6 +25,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+/*
+ * Тесты SelectionService: валидация и атомарная замена выборов банка.
+ *
+ * Смысл replaceSelection — «текущее состояние банка равно этому списку».
+ * Поэтому здесь проверяются обе половины: невалидный ввод не должен ничего
+ * менять, а валидный — сначала удалить старые строки, затем вставить новые
+ * в рамках одной транзакции.
+ */
 @ExtendWith(MockitoExtension.class)
 class SelectionServiceTest {
 
@@ -43,13 +51,23 @@ class SelectionServiceTest {
     @InjectMocks
     private SelectionService selectionService;
 
+    /*
+     * Фиксируем текущий месяц пользователя. Иначе тест зависел бы от реальной
+     * даты запуска и падал бы в полночь на границе месяца.
+     */
     @BeforeEach
     void setUp() {
-        // Месяц считается в зоне пользователя — в тестах фиксируем его,
-        // чтобы проверки не зависели от реальной даты запуска.
+        /*
+         * Месяц считается в зоне пользователя — в тестах фиксируем его,
+         * чтобы проверки не зависели от реальной даты запуска.
+         */
         lenient().when(timeZoneService.currentMonth(anyLong())).thenReturn("2026-11");
     }
 
+    /*
+     * Пустой список — это осознанное «убрать все категории банка», а не ошибка.
+     * Поэтому удаляем старые строки и ничего не вставляем.
+     */
     @Test
     void shouldDeleteSelection_whenItemsAreEmpty() {
         selectionService.replaceSelection(1L, 2L, List.of());
@@ -58,6 +76,10 @@ class SelectionServiceTest {
         verify(userBankSelectionRepository, never()).saveAll(any());
     }
 
+    /*
+     * Ноль процентов недопустим: такая категория бессмысленна и только
+     * засоряла бы рекомендации. Проверка идёт до обращения к БД.
+     */
     @Test
     void shouldRejectSelection_whenPercentIsInvalid() {
         assertThatThrownBy(() -> selectionService.replaceSelection(
@@ -67,6 +89,10 @@ class SelectionServiceTest {
         verifyNoInteractions(userBankSelectionRepository);
     }
 
+    /*
+     * Категория должна принадлежать выбранному банку. Иначе пользователь мог бы
+     * через подделанный callback сохранить категорию чужого банка.
+     */
     @Test
     void shouldRejectSelection_whenCategoryDoesNotBelongToBank() {
         when(bankCatalogService.categoryIdsOfBank(2L)).thenReturn(Set.of(3L));
@@ -78,6 +104,11 @@ class SelectionServiceTest {
         verify(userBankSelectionRepository, never()).deleteSelection(any(), any(), any());
     }
 
+    /*
+     * Успешный путь: старые строки удалены, новые сохранены с ссылками на
+     * сущности и месяцем пользователя. getReference используется, чтобы
+     * не делать лишних SELECT — нам нужны только id.
+     */
     @Test
     void shouldReplaceSelection_whenInputIsValid() {
         when(bankCatalogService.categoryIdsOfBank(2L)).thenReturn(Set.of(3L));

@@ -10,8 +10,19 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/*
+ * Тесты форматирования экрана «Мои настройки» (MySelectionsHandler).
+ *
+ * Метод buildMySelectionsText сделан package-private и статическим
+ * именно ради этих тестов: можно проверить порядок, группировку и обрезку,
+ * не поднимая Telegram и Spring-контекст.
+ */
 class MySelectionsHandlerTest {
 
+    /*
+     * Пустой список — это не ошибка, а честное «на этот месяц ничего не выбрано».
+     * Текст должен подсказывать, куда идти дальше.
+     */
     @Test
     void shouldReportNoSelections_whenNothingConfigured() {
         assertThat(MySelectionsHandler.buildMySelectionsText(List.of()))
@@ -19,6 +30,14 @@ class MySelectionsHandlerTest {
                         + "Нажмите «⚙️ Настроить кешбэк», чтобы выбрать категории.");
     }
 
+    /*
+     * Проверяет сразу две договорённости:
+     *
+     * - категории сгруппированы по банку;
+     * - внутри банка «Все покупки» первая, остальные — по алфавиту.
+     *
+     * Без фиксированного порядка сообщение «прыгало» бы между открытиями.
+     */
     @Test
     void shouldGroupByBank_withAllPurchasesFirstAndOthersAlphabetically() {
         List<ActiveSelectionDto> selections = List.of(
@@ -39,6 +58,11 @@ class MySelectionsHandlerTest {
                         + "• Рестораны — 7%");
     }
 
+    /*
+     * 300 категорий гарантированно превышают лимит Telegram. Текст должен
+     * обрезаться ровно до лимита и заканчиваться многоточием, а не падать
+     * при отправке.
+     */
     @Test
     void shouldTruncateLongSelectionsText_toTelegramLimit() {
         List<ActiveSelectionDto> selections = new ArrayList<>();
@@ -53,6 +77,7 @@ class MySelectionsHandlerTest {
         assertThat(text).endsWith("…");
     }
 
+    // Собирает строку выбора с заданными банком, slug и процентом.
     private ActiveSelectionDto selection(String bankName, String slug, String categoryName,
                                          String percent) {
         return new ActiveSelectionDto(1L, bankName, 10L, slug, categoryName, new BigDecimal(percent));

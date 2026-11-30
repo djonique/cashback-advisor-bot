@@ -22,6 +22,18 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 import java.math.BigDecimal;
 import java.util.*;
 
+/*
+ * Вторая половина мастера: пошаговый ввод процентов и сохранение настроек.
+ *
+ * Работает как очередь: pendingCategories содержит категории, для которых
+ * процент ещё не введён. Каждое сообщение пользователя снимает первую категорию
+ * из очереди, а когда очередь пуста — настройки сохраняются одним вызовом
+ * SelectionService#replaceSelection.
+ *
+ * Такой порядок даёт две гарантии: проценты собираются в памяти и в БД попадают
+ * только полным набором, а частично заполненная настройка не может «зависнуть»
+ * в базе.
+ */
 @Component
 @RequiredArgsConstructor
 @Slf4j
@@ -40,10 +52,24 @@ public class SetupDialogHandler {
     private final KeyboardFactory keyboardFactory;
     private final BotSender botSender;
 
+    /*
+     * Запускает ввод процентов без привязки к сообщению.
+     *
+     * Удобная перегрузка для сценариев, где нет callback: следующий вопрос
+     * будет отправлен новым сообщением.
+     */
     public void startPercentInput(UserRef user, SelectionContext context) {
         startPercentInput(user, context, null);
     }
 
+    /*
+     * Готовит очередь категорий и задаёт первый вопрос о проценте.
+     *
+     * Пропускает сценарий, если ничего не выбрано или банк исчез из справочника:
+     * сохранять настройки для несуществующего банка нельзя, это упало бы на
+     * внешнем ключе. Очередь строится из выбранных категорий, проценты собираются
+     * по мере ответов.
+     */
     public void startPercentInput(UserRef user, SelectionContext context, CallbackQuery callbackQuery) {
         Set<Long> selectedCategoryIds = context.selectedCategoryIds();
         if (selectedCategoryIds == null || selectedCategoryIds.isEmpty()) {
@@ -69,6 +95,13 @@ public class SetupDialogHandler {
         askNextCategory(user, updatedContext, callbackQuery);
     }
 
+    /*
+     * Принимает введённый процент и переходит к следующей категории.
+     *
+     * Процент разбирается через CashbackPercent#parse: допускаются и
+     * точка, и запятая, но не «abc» и не значения вне 0–100. При ошибке
+     * состояние не меняется, поэтому пользователь может просто повторить ввод.
+     */
     public void handlePercentInput(UserRef user, String input) {
         BigDecimal percent = CashbackPercent.parse(input).orElse(null);
         if (percent == null) {
@@ -95,10 +128,18 @@ public class SetupDialogHandler {
         askNextCategory(user, updatedContext);
     }
 
+    // Перегрузка без callback: следующий вопрос отправляется новым сообщением.
     private void askNextCategory(UserRef user, SelectionContext context) {
         askNextCategory(user, context, null);
     }
 
+    /*
+     * Задаёт вопрос о проценте для первой категории в очереди.
+     *
+     * Если категория исчезла из справочника (например, её убрали миграцией),
+     * она пропускается, а не роняет весь мастер. Когда очередь пуста —
+     * переходим к сохранению.
+     */
     private void askNextCategory(UserRef user, SelectionContext context, CallbackQuery callbackQuery) {
         List<Long> pendingCategories = context.pendingCategories();
         if (pendingCategories == null || pendingCategories.isEmpty()) {
@@ -127,6 +168,12 @@ public class SetupDialogHandler {
         reply(user, callbackQuery, text, null);
     }
 
+    /*
+     * Показывает текст, по возможности редактируя сообщение под кнопкой.
+     *
+     * Ввод процентов идёт вперемешку с callback'ами и текстом, поэтому нужен
+     * гибкий способ: обновить существующее сообщение или отправить новое.
+     */
     private void reply(UserRef user,
                        CallbackQuery callbackQuery,
                        String text,
@@ -140,6 +187,14 @@ public class SetupDialogHandler {
         botSender.send(user.telegramChatId(), text, keyboard);
     }
 
+    /*
+     * Сохраняет настройки одним вызовом сервиса.
+     *
+     * Сначала проверяет, что проценты собраны для всех выбранных категорий:
+     * частичный набор в БД был бы хуже, чем просьба начать заново.
+     * replaceSelection заменяет выборы банка атомарно — старые категории
+     * не остаются «висеть» рядом с новыми.
+     */
     private void finishSetup(UserRef user, SelectionContext context) {
         if (context.bankId() == null) {
             log.warn("Завершение настройки без банка: userId={}", user.id());
@@ -192,6 +247,13 @@ public class SetupDialogHandler {
         botSender.send(user.telegramChatId(), SAVED_TEXT, keyboardFactory.getMainMenuKeyboard(user));
     }
 
+    /*
+     * Возвращает новый контекст с записанным процентом и укороченной очередью.
+     *
+     * Функция чистая: не мутирует исходный контекст, а копирует коллекции. Так
+     * updateContext может безопасно сравнить результат и сохранить его
+     * в рамках одной транзакции.
+     */
     private SelectionContext applyPercent(SelectionContext current, BigDecimal percent) {
         if (current == null
                 || current.pendingCategories() == null

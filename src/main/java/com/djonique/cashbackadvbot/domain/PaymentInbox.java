@@ -9,7 +9,12 @@ import java.time.Instant;
 
 /*
  * Inbox успешного платежа: запись создаётся до бизнес-обработки,
- * чтобы факт оплаты не потерялся при сбое БД или приложения.
+ * чтобы факт оплаты не потерялся при сбое БД или приложении.
+ *
+ * Это реализация паттерна «transactional inbox». Деньги Telegram списывает до того,
+ * как мы успеваем что-то записать, поэтому сначала фиксируем сам факт оплаты,
+ * а уже потом начисляем/благодарим. Если второй шаг упадёт, запись останется
+ * с processed_at = NULL и её подберёт PaymentInboxProcessor.
  */
 @Entity
 @Table(name = "payment_inbox")
@@ -22,6 +27,11 @@ public class PaymentInbox {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /*
+     * Идентификатор списания от Telegram. По нему стоит уникальный индекс:
+     * повторная доставка того же successful_payment не создаст вторую строку
+     * (вставка идёт через ON CONFLICT DO NOTHING), то есть обработка идемпотентна.
+     */
     @Column(name = "telegram_charge_id", nullable = false, length = 255)
     private String telegramChargeId;
 

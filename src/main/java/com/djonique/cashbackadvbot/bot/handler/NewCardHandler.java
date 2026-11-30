@@ -12,6 +12,10 @@ import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 
 /*
  * Оформление новой карты: меню банков и реферальные ссылки.
+ *
+ * Ссылки не хардкодятся, а берутся из ReferralProperties: они меняются
+ * без пересборки и не должны попадать в репозиторий. Хендлер только сопоставляет
+ * короткий латинский ключ из callback с названием банка и URL.
  */
 @Component
 @RequiredArgsConstructor
@@ -34,6 +38,7 @@ public class NewCardHandler {
     private final CallbackSupport callbackSupport;
     private final ReferralProperties referralProperties;
 
+    // Показывает меню выбора банка для оформления новой карты.
     public void showMenu(CallbackQuery callbackQuery) {
         if (!callbackSupport.editOrSend(callbackQuery, NEW_CARD_MENU_TEXT,
                 keyboardFactory.getNewCardMenuKeyboard())) {
@@ -43,6 +48,12 @@ public class NewCardHandler {
         botSender.answerCallback(callbackQuery.getId(), null);
     }
 
+    /*
+     * Показывает реферальную ссылку выбранного банка.
+     *
+     * Ключ банка разбирается из callback; если он неизвестен (старая кнопка,
+     * подделка), отвечаем «неизвестный банк» вместо падения.
+     */
     public void handleBankSelected(CallbackQuery callbackQuery, String data) {
         String bank = data.substring(CallbackData.NEW_CARD_PREFIX.length());
         BankOffer offer = resolveBankOffer(bank);
@@ -60,6 +71,13 @@ public class NewCardHandler {
         botSender.answerCallback(callbackQuery.getId(), null);
     }
 
+    /*
+     * Сопоставляет короткий ключ callback с названием банка и ссылкой из конфигурации.
+     *
+     * switch по строковым константам, а не enum, потому что ключи уже
+     * зафиксированы в callback-данных кнопок и менять их без миграции старых
+     * сообщений нельзя.
+     */
     private BankOffer resolveBankOffer(String bank) {
         return switch (bank) {
             case "tbank" -> new BankOffer("Т-Банк", referralProperties.tbank());
@@ -72,6 +90,12 @@ public class NewCardHandler {
         };
     }
 
+    /*
+     * Пара «название банка + ссылка» для текста ответа.
+     *
+     * Параметр name: отображаемое название
+     * Параметр url: реферальная ссылка из конфигурации
+     */
     private record BankOffer(String name, String url) {
     }
 }

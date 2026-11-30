@@ -17,6 +17,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/*
+ * Тесты UserService: регистрация пользователя и переключатель напоминаний.
+ *
+ * Ключевые решения, которые здесь зафиксированы:
+ *
+ * - пользователь создаётся/обновляется одним атомарным upsert, без
+ *       select + save и без ловли DataIntegrityViolationException;
+ * - включение напоминаний сразу помечает текущий месяц обработанным,
+ *       чтобы бот не прислал «долг» за прошлый месяц.
+ */
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
 
@@ -29,6 +39,10 @@ class UserServiceTest {
     @InjectMocks
     private UserService userService;
 
+    /*
+     * Один вызов upsert возвращает готовую строку, из которой собирается
+     * снимок UserRef для хендлеров.
+     */
     @Test
     void shouldResolveUserThroughAtomicUpsert() {
         when(appUserRepository.upsert(123L, "john"))
@@ -43,6 +57,9 @@ class UserServiceTest {
     /*
      * Регрессия на гонку: вставка и обновление username должны идти одним
      * upsert-запросом, без select + save + перехвата DataIntegrityViolation.
+     *
+     * Иначе два одновременных сообщения от нового пользователя создавали бы
+     * дубль или падали на уникальном индексе.
      */
     @Test
     void shouldNotReadOrSaveUserSeparately() {
@@ -75,6 +92,10 @@ class UserServiceTest {
         assertThat(user.getLastNotifiedMonth()).isEqualTo("2026-11");
     }
 
+    /*
+     * Отключение не должно стирать уже отправленную отметку: иначе при повторном
+     * включении бот снова пришлёт напоминание за тот же месяц.
+     */
     @Test
     void shouldKeepLastNotifiedMonth_whenNotificationsAreDisabled() {
         AppUser user = user(7L, 123L, "john");
@@ -89,6 +110,7 @@ class UserServiceTest {
         assertThat(user.getLastNotifiedMonth()).isEqualTo("2026-11");
     }
 
+    // Собирает пользователя с заданными id, chatId и username.
     private AppUser user(Long id, Long chatId, String username) {
         AppUser user = new AppUser();
         user.setId(id);

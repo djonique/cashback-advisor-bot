@@ -21,7 +21,10 @@ import java.util.stream.Collectors;
 
 /*
  * Показ текущих настроек кешбэка пользователя.
+ *
  * Текст собирается здесь же, чтобы хендлер не тянул сервисы в роутер.
+ * Данные берутся за текущий месяц пользователя — поэтому в начале месяца экран
+ * честно показывает «настроек нет», даже если в БД остались прошлые записи.
  */
 @Component
 @RequiredArgsConstructor
@@ -44,6 +47,12 @@ public class MySelectionsHandler {
      * Группирует настройки по банку. Внутри банка «Все покупки» всегда первая,
      * остальные категории — по алфавиту локальных названий (Collator для русского).
      * Порядок банков тоже алфавитный, чтобы сообщение было стабильным.
+     *
+     * Зачем Collator, а не String.compareTo: в русском «Ё» и «Е» должны сортироваться
+     * по правилам языка, а не по коду символа UTF-16.
+     *
+     * Метод package-private и статический, чтобы его можно было проверить юнит-тестом
+     * без поднятия Telegram и Spring-контекста.
      */
     static String buildMySelectionsText(List<ActiveSelectionDto> selections) {
         if (selections == null || selections.isEmpty()) {
@@ -75,14 +84,33 @@ public class MySelectionsHandler {
         return TextLimiter.truncate(text.toString());
     }
 
+    /*
+     * Проверяет категорию «Все покупки» по slug.
+     *
+     * Нужно только для порядка вывода: эта категория самая общая, и логично
+     * показать её первой, а не затерянной среди «АЗС» и «Кафе».
+     */
     private static boolean isAllPurchases(ActiveSelectionDto selection) {
         return ALL_PURCHASES_SLUG.equals(selection.categorySlug());
     }
 
+    /*
+     * Печатает процент без хвостовых нулей (5.00 -> 5).
+     *
+     * toPlainString() обязателен: иначе BigDecimal может вывести
+     * значение в экспоненциальной форме, и пользователь увидит 5E+0.
+     */
     private static String formatPercent(BigDecimal percent) {
         return percent == null ? "?" : percent.stripTrailingZeros().toPlainString();
     }
 
+    /*
+     * Показывает экран «Мои настройки».
+     *
+     * Читает выборы за текущий месяц и обновляет сообщение под кнопкой. Если
+     * пользователь не определён или сообщение не удалось обновить — отвечает
+     * понятной ошибкой, а не молчит.
+     */
     public void show(CallbackQuery callbackQuery, UserRef user) {
         if (user == null) {
             botSender.answerCallback(callbackQuery.getId(), BotMessages.USER_NOT_FOUND);

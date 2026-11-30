@@ -6,6 +6,13 @@ import org.springframework.context.annotation.Configuration;
 import java.time.Clock;
 import java.time.ZoneId;
 
+/*
+ * Конфигурация времени приложения.
+ *
+ * Единственный бин Clock — обязательная точка получения «сейчас» во всём
+ * бизнес-коде. Прямые YearMonth.now() и Instant.now() запрещены:
+ * они используют зону JVM, а месяц у каждого пользователя свой.
+ */
 @Configuration
 public class TimeConfig {
 

@@ -8,6 +8,12 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
+/*
+ * Доступ к исключениям MCC по банкам.
+ *
+ * Как и остальные справочники, читается целиком один раз при старте: набор
+ * исключений меняется только миграцией, а в памяти проверка занимает O(1).
+ */
 @Repository
 public interface BankExcludedMccRepository extends JpaRepository<BankExcludedMcc, Long> {
 

@@ -1,10 +1,19 @@
 package com.djonique.cashbackadvbot.domain;
 
+import com.djonique.cashbackadvbot.service.BankCatalogService;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/*
+ * Банк из справочника — строка таблицы bank.
+ *
+ * Справочник полностью статичен: он грузится миграциями Flyway и меняется только
+ * новой миграцией. Поэтому сервисы читают его один раз при старте и держат в памяти
+ * (см. BankCatalogService). В этой сущности намеренно НЕТ процентов кешбэка:
+ * проценты — пользовательские и живут в UserBankSelection.
+ */
 @Entity
 @Table(name = "bank")
 @Getter

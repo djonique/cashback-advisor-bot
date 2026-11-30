@@ -7,6 +7,16 @@ import lombok.Setter;
 
 import java.time.Instant;
 
+/*
+ * Выставленный счёт на донат — строка таблицы payment_invoice.
+ *
+ * Нужен, чтобы проверять платёж в PreCheckoutQuery: Telegram присылает обратно
+ * только payload, и по нему мы находим, на какую сумму и для какого чата
+ * выставлялся счёт. Без этой таблицы любой мог бы подделать сумму.
+ *
+ * Статус проходит путь CREATED -> PAID. Счёт старше 24 часов считается
+ * просроченным и отклоняется в validatePreCheckout.
+ */
 @Entity
 @Table(name = "payment_invoice")
 @Getter
@@ -21,6 +31,11 @@ public class PaymentInvoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /*
+     * Уникальная метка счёта, которую мы сами генерируем и отдаём Telegram.
+     * Уникальность не даёт двум заказам случайно получить один payload
+     * и перепутать, кто и за что платит.
+     */
     @Column(name = "payload", nullable = false, length = 64, unique = true)
     private String payload;
 

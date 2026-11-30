@@ -9,6 +9,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+/*
+ * Запись и чтение очереди сырых платежей (payment_inbox).
+ *
+ * Сервис намеренно тонкий: он только фиксирует факт оплаты и отмечает обработку.
+ * Вся бизнес-логика — в PaymentService, чтобы повторный проход фоновой
+ * задачи использовал тот же код, что и мгновенная обработка.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -40,11 +47,27 @@ public class PaymentInboxService {
         return inbox;
     }
 
+    /*
+     * Пачка платежей, которые ещё не обработаны.
+     *
+     * Ограничение в 200 строк и сортировка по времени поступления дают
+     * предсказуемую работу: сначала самые старые, пачка не растёт бесконечно,
+     * а «отравленная» запись не блокирует остальные (она просто останется
+     * в начале следующей выборки).
+     */
     @Transactional(readOnly = true)
     public List<PaymentInbox> findPending() {
         return paymentInboxRepository.findTop200ByProcessedAtIsNullOrderByReceivedAtAsc();
     }
 
+    /*
+     * Ставит отметку «платёж разобран».
+     *
+     * Ничего не делает, если отметка уже стоит: это нормальная ситуация при
+     * повторной доставке update или при гонке мгновенной и фоновой обработки.
+     *
+     * Параметр inboxId: id строки в payment_inbox
+     */
     @Transactional
     public void markProcessed(Long inboxId) {
         int updated = paymentInboxRepository.markProcessed(inboxId);

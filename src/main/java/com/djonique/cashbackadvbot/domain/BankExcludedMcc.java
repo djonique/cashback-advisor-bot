@@ -5,6 +5,12 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/*
+ * MCC-коды, которые банк исключает из кешбэка — таблица bank_excluded_mcc.
+ *
+ * Пример: банк даёт кешбэк на «Все покупки», но не на снятие наличных или переводы.
+ * При рекомендации такие пары отбрасываются, даже если категория подходит.
+ */
 @Entity
 @Table(name = "bank_excluded_mcc")
 @Getter

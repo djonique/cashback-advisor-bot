@@ -22,6 +22,18 @@ public class PaymentNotifier {
 
     private final BotSender botSender;
 
+    /*
+     * Благодарит пользователя за донат.
+     *
+     * Текст зависит от валюты: для рублей показываем id транзакции (по нему можно
+     * сверить платёж при обращении в поддержку), для звёзд — просто спасибо.
+     * Неизвестную валюту не игнорируем молча, а логируем: это сигнал, что
+     * появился новый способ оплаты, который нужно поддержать.
+     *
+     * Параметр chatId: кому отвечаем
+     * Параметр currency: RUB или XTR
+     * Параметр telegramChargeId: id списания для сверки
+     */
     public void sendThanks(Long chatId, String currency, String telegramChargeId) {
         if (RUB_CURRENCY.equals(currency)) {
             botSender.send(chatId, String.format(THANKS_RUB_TEMPLATE, telegramChargeId), null);
