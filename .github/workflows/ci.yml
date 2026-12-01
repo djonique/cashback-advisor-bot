@@ -1,0 +1,74 @@
+name: CI
+
+# Собираем и тестируем каждый push в main.
+# Deploy (deploy.yml) запускается только после успешного завершения этого workflow.
+
+on:
+  push:
+    branches: [main]
+
+# Новый push в ту же ветку отменяет предыдущий прогон: незачем ждать устаревшую сборку.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    # Интеграционные тесты (@Tag("integration"), профиль local) поднимают
+    # реальный Spring-контекст и гоняют Flyway по живой схеме, поэтому нужна
+    # настоящая PostgreSQL. Проброшенный порт делает её доступной на localhost.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: cashback
+          POSTGRES_USER: cashback
+          POSTGRES_PASSWORD: cashback
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    # Те же переменные читает application-local.yaml (профиль local в тестах),
+    # поэтому URL и креды совпадают с сервисным контейнером выше.
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/cashback
+      DB_USERNAME: cashback
+      DB_PASSWORD: cashback
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # -Pintegration-tests переключает excludedGroups с "integration" на
+      # "disabled-integration-tests", то есть включает интеграционные тесты.
+      # verify (а не test) — полный цикл: компиляция, surefire, упаковка jar.
+      - name: Build and run all tests
+        run: mvn -B -ntp clean verify -Pintegration-tests
+
+      # Отчёты нужны, когда сборка упала и локально её не воспроизвести.
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7
+          if-no-files-found: ignore

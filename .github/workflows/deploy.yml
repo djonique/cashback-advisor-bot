@@ -1,0 +1,82 @@
+name: Deploy
+
+# CD запускается не по push, а по завершению workflow CI — и только если CI
+# на ветке main завершился успешно. Так на сервер никогда не уедет код,
+# который не прошёл сборку и тесты.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+# Два деплоя одновременно не нужны: второй подождёт первый, но не отменит его.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to VPS
+    # Защита от лишних запусков: pull request и упавший CI деплой не трогают.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          # Останавливаемся на первой ошибке и сообщаем об этом в Actions.
+          script_stop: true
+          command_timeout: 25m
+          script: |
+            set -e
+
+            cd ~/cashback-advisor-bot
+
+            echo "==> Коммит на сервере до деплоя"
+            git rev-parse --short HEAD
+
+            # --ff-only: если на сервере появились свои коммиты или правки,
+            # деплой честно упадёт, а не создаст merge-коммит и не потеряет данные.
+            echo "==> Обновляем код из main"
+            git pull --ff-only origin main
+            git rev-parse --short HEAD
+
+            # Dockerfile собирает jar внутри себя, поэтому CI-артефакт не нужен:
+            # на сервере собирается ровно тот коммит, который только что пришёл.
+            echo "==> Пересобираем и поднимаем контейнеры"
+            docker compose -f docker-compose.prod.yml up -d --build
+
+            echo "==> Удаляем повисшие (dangling) образы от предыдущих сборок"
+            docker image prune -f
+
+            echo "==> Ждём 30 секунд, пока приложение начнёт старт"
+            sleep 30
+
+            echo "==> Состояние контейнеров"
+            docker compose -f docker-compose.prod.yml ps
+
+            STATUS="$(docker inspect --format '{{.State.Status}}' cashback-app 2>/dev/null || echo missing)"
+            RESTARTS="$(docker inspect --format '{{.RestartCount}}' cashback-app 2>/dev/null || echo 0)"
+            echo "cashback-app: status=${STATUS}, restarts=${RESTARTS}"
+
+            # Критическая проверка: restart: always может бесконечно перезапускать
+            # упавший контейнер, поэтому "exited" и "restarting" — тоже провал.
+            if [ "$STATUS" != "running" ]; then
+              echo "ОШИБКА: контейнер cashback-app не в состоянии running (status=${STATUS})."
+              echo "==> Последние 100 строк логов приложения"
+              docker compose -f docker-compose.prod.yml logs --tail=100 app || true
+              exit 1
+            fi
+
+            echo "OK: cashback-app запущен, деплой завершён."
