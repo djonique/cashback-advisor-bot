@@ -13,8 +13,7 @@ RUN apk add --no-cache tzdata \
 ENV TZ=Europe/Moscow
 WORKDIR /app
 
-COPY --from=build /build/target/*.jar app.jar
-RUN chown appuser:appgroup app.jar
+COPY --from=build --chown=appuser:appgroup /build/target/*.jar app.jar
 USER appuser
 
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]

@@ -1,11 +1,26 @@
-.git
+# Файлы, не нужные в контексте сборки Docker.
+# В образ они и так не попадают (COPY берёт только pom.xml и src),
+# но меньший контекст = быстрее сборка, а .env не уезжает в docker daemon.
+
+target/
+.git/
 .gitignore
-.idea
-.vscode
-.aiforopenide
-target
+.dockerignore
+Dockerfile
+docker-compose*.yml
+
+# Секреты и локальное окружение
 .env
 .env.*
 !.env.example
-docker-compose*.yml
+
+# IDE и кэши
+.idea/
+.vscode/
+*.iml
+.aiforopenide/
+
+# Документация, дампы, бэкапы
 *.md
+*.dump
+backup*/
