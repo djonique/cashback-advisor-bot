@@ -26,3 +26,25 @@ logging:
   level:
     root: INFO
     com.djonique.cashbackadvbot: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, prometheus, metrics
+  metrics:
+    tags:
+      application: ${spring.application.name:cashback-bot}
+      environment: production
+    export:
+      otlp:
+        enabled: true
+        url: ${GRAFANA_OTLP_ENDPOINT}
+        step: 30s
+        headers:
+          Authorization: "Basic ${GRAFANA_OTLP_TOKEN}"
+
+otel:
+  instrumentation:
+    micrometer:
+      enabled: true

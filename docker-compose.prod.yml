@@ -43,6 +43,8 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       TZ: Europe/Moscow
+        - GRAFANA_OTLP_ENDPOINT=${GRAFANA_OTLP_ENDPOINT}
+        - GRAFANA_OTLP_TOKEN=${GRAFANA_OTLP_TOKEN}
     mem_limit: 768m
     logging: *default-logging
 
