@@ -26,25 +26,34 @@ logging:
   level:
     root: INFO
     com.djonique.cashbackadvbot: INFO
+    # Диагностика экспорта метрик: ошибки отправки будут видны в логах контейнера.
+    io.micrometer: DEBUG
+    org.springframework.boot.actuate: DEBUG
+    org.springframework.boot.micrometer: DEBUG
 
+# В Spring Boot 3+ и 4 OTLP-экспортёр настраивается по пути
+# management.otlp.metrics.export.*. Старый management.metrics.export.otlp
+# молча игнорируется — именно поэтому метрики не доходили до Grafana Cloud.
 management:
+  otlp:
+    metrics:
+      export:
+        enabled: true
+        # GRAFANA_OTLP_ENDPOINT — база шлюза без завершающего слэша:
+        #   https://otlp-gateway-<region>.grafana.net/otlp
+        # Micrometer ждёт ПОЛНЫЙ адрес приёма метрик, поэтому /v1/metrics
+        # добавляется здесь, а не в .env.
+        url: ${GRAFANA_OTLP_ENDPOINT}/v1/metrics
+        step: 30s
+        headers:
+          # GRAFANA_OTLP_TOKEN — Base64 от "<InstanceID>:<APIToken>",
+          # без слова "Basic": префикс добавляется здесь.
+          Authorization: "Basic ${GRAFANA_OTLP_TOKEN}"
+  metrics:
+    tags:
+      application: ${spring.application.name:cashback-advisor-bot}
+      environment: production
   endpoints:
     web:
       exposure:
-        include: health, info, prometheus, metrics
-  metrics:
-    tags:
-      application: ${spring.application.name:cashback-bot}
-      environment: production
-    export:
-      otlp:
-        enabled: true
-        url: ${GRAFANA_OTLP_ENDPOINT}
-        step: 30s
-        headers:
-          Authorization: "Basic ${GRAFANA_OTLP_TOKEN}"
-
-otel:
-  instrumentation:
-    micrometer:
-      enabled: true
+        include: health, info, metrics

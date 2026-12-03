@@ -43,8 +43,11 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       TZ: Europe/Moscow
-        - GRAFANA_OTLP_ENDPOINT=${GRAFANA_OTLP_ENDPOINT}
-        - GRAFANA_OTLP_TOKEN=${GRAFANA_OTLP_TOKEN}
+      # Дублируем проброс явно: env_file тоже передаёт .env, но так видно,
+      # какие переменные нужны приложению. Если переменной нет, Compose
+      # подставит пустую строку и предупредит — проверяйте вывод `docker compose config`.
+      GRAFANA_OTLP_ENDPOINT: ${GRAFANA_OTLP_ENDPOINT}
+      GRAFANA_OTLP_TOKEN: ${GRAFANA_OTLP_TOKEN}
     mem_limit: 768m
     logging: *default-logging
 
