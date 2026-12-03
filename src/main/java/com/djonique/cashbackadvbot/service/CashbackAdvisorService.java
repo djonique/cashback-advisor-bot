@@ -6,6 +6,7 @@ import com.djonique.cashbackadvbot.domain.Store;
 import com.djonique.cashbackadvbot.dto.ActiveSelectionDto;
 import com.djonique.cashbackadvbot.dto.BankCategoryKey;
 import com.djonique.cashbackadvbot.dto.RecommendationDto;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -33,9 +34,17 @@ public class CashbackAdvisorService {
 
     private static final String ALL_PURCHASES_SLUG = "all_purchases";
 
+    /*
+     * Имя счётчика поисков. Один счётчик с тегом type, а не три отдельных:
+     * так в PromQL можно и суммировать всё вместе, и разбивать по типу
+     * одним запросом, не зная заранее список типов.
+     */
+    private static final String SEARCH_COUNTER = "cashback_search_total";
+
     private final SelectionService selectionService;
     private final StoreCatalogService storeCatalogService;
     private final StaticCatalogService staticCatalogService;
+    private final MeterRegistry meterRegistry;
 
     /*
      * Подбирает карты для запроса пользователя.
@@ -56,12 +65,19 @@ public class CashbackAdvisorService {
             return List.of();
         }
 
+        /*
+         * Тип запроса определяем до чтения выборов: метрика должна учитывать
+         * все поиски, в том числе пользователей, которые ещё не настроили
+         * категории. resolveTarget работает по in-memory кэшам, поэтому
+         * лишних запросов в БД здесь нет.
+         */
+        SearchTarget target = resolveTarget(input.trim());
+
         List<ActiveSelectionDto> selections = selectionService.getActiveSelections(userId);
         if (selections.isEmpty()) {
             return List.of();
         }
 
-        SearchTarget target = resolveTarget(input.trim());
         List<ActiveSelectionDto> matched = selections.stream()
                 .filter(selection -> matches(selection, target))
                 .toList();
@@ -94,11 +110,13 @@ public class CashbackAdvisorService {
      */
     private SearchTarget resolveTarget(String input) {
         if (MccCode.isValid(input)) {
+            countSearch("mcc");
             return targetByMccCodes(Set.of(input), Set.of());
         }
 
         List<Store> stores = storeCatalogService.findByNameOrAlias(input);
         if (!stores.isEmpty()) {
+            countSearch("store");
             Set<String> mccCodes = stores.stream()
                     .map(Store::getMccCode)
                     .filter(mccCode -> mccCode != null && !mccCode.isBlank())
@@ -112,8 +130,20 @@ public class CashbackAdvisorService {
             return targetByMccCodes(mccCodes, storeCategoryIds);
         }
 
+        countSearch("category");
         return new SearchTarget(staticCatalogService.findCategoryIds(input),
                 Set.of(), false, Set.of());
+    }
+
+    /*
+     * Увеличивает счётчик поисков нужного типа.
+     *
+     * counter(...) ищет метр по имени и тегам в реестре и возвращает уже
+     * существующий — поэтому создавать счётчики заранее не нужно. Для бота
+     * с небольшим QPS накладные расходы на поиск в map незаметны.
+     */
+    private void countSearch(String type) {
+        meterRegistry.counter(SEARCH_COUNTER, "type", type).increment();
     }
 
     /*

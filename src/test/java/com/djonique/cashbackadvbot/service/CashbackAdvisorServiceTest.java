@@ -5,10 +5,13 @@ import com.djonique.cashbackadvbot.domain.Store;
 import com.djonique.cashbackadvbot.dto.ActiveSelectionDto;
 import com.djonique.cashbackadvbot.dto.BankCategoryKey;
 import com.djonique.cashbackadvbot.dto.RecommendationDto;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -49,6 +52,14 @@ class CashbackAdvisorServiceTest {
 
     @Mock
     private StaticCatalogService staticCatalogService;
+
+    /*
+     * Настоящий реестр вместо мока: счётчики — это состояние, и проверять
+     * их удобнее реальным SimpleMeterRegistry, а не заглушкой, которая
+     * возвращает null из counter(...).
+     */
+    @Spy
+    private MeterRegistry meterRegistry = new SimpleMeterRegistry();
 
     @InjectMocks
     private CashbackAdvisorService service;
@@ -447,6 +458,67 @@ class CashbackAdvisorServiceTest {
                     assertThat(recommendation.bankName()).isEqualTo("Bank1");
                     assertThat(recommendation.percent()).isEqualByComparingTo("5");
                 });
+    }
+
+    /*
+     * Бизнес-метрика: каждый непустой запрос увеличивает ровно один счётчик
+     * в зависимости от типа ввода. Проверяем все три ветки, чтобы случайное
+     * переупорядочивание условий в resolveTarget не осталось незамеченным.
+     */
+    @Test
+    void shouldCountMccSearch() {
+        when(selectionService.getActiveSelections(1L)).thenReturn(List.of());
+
+        service.recommend(1L, MCC);
+
+        assertThat(counter("mcc")).isEqualTo(1.0);
+        assertThat(counter("store")).isZero();
+        assertThat(counter("category")).isZero();
+    }
+
+    @Test
+    void shouldCountStoreSearch() {
+        Store store = new Store();
+        store.setName("Пятёрочка");
+        store.setMccCode(MCC);
+        when(storeCatalogService.findByNameOrAlias("пятёрочка")).thenReturn(List.of(store));
+        when(selectionService.getActiveSelections(1L)).thenReturn(List.of());
+
+        service.recommend(1L, "пятёрочка");
+
+        assertThat(counter("store")).isEqualTo(1.0);
+        assertThat(counter("mcc")).isZero();
+        assertThat(counter("category")).isZero();
+    }
+
+    @Test
+    void shouldCountCategorySearch() {
+        when(storeCatalogService.findByNameOrAlias("продукты")).thenReturn(List.of());
+        when(selectionService.getActiveSelections(1L)).thenReturn(List.of());
+
+        service.recommend(1L, "продукты");
+
+        assertThat(counter("category")).isEqualTo(1.0);
+        assertThat(counter("mcc")).isZero();
+        assertThat(counter("store")).isZero();
+    }
+
+    /*
+     * Пустой ввод — не поиск: пользователь мог случайно отправить пробел.
+     * Счётчик не должен раздуваться от таких сообщений.
+     */
+    @Test
+    void shouldNotCountBlankSearch() {
+        service.recommend(1L, "   ");
+
+        assertThat(counter("mcc")).isZero();
+        assertThat(counter("store")).isZero();
+        assertThat(counter("category")).isZero();
+    }
+
+    // Читает накопленное значение счётчика по типу поиска.
+    private double counter(String type) {
+        return meterRegistry.counter("cashback_search_total", "type", type).count();
     }
 
     // Собирает ключ «банк + категория» для мока MCC-справочника.
