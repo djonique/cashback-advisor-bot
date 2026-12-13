@@ -52,10 +52,10 @@ CREATE TABLE bank_excluded_mcc (
     bank_id  BIGINT    NOT NULL,
     mcc_code CHAR(4)   NOT NULL,
     CONSTRAINT fk_bem_bank FOREIGN KEY (bank_id) REFERENCES bank(id) ON DELETE CASCADE,
-    CONSTRAINT ux_bem_pair UNIQUE (bank_id, mcc_code),
-    CONSTRAINT chk_bem_mcc_format CHECK (mcc_code ~ '^[0-9]{4}$')
+    CONSTRAINT chk_bem_mcc_format CHECK (mcc_code ~ '^[0-9]{4}$'),
+    CONSTRAINT ux_bem_pair UNIQUE (bank_id, mcc_code)
 );
-COMMENT ON TABLE bank_excluded_mcc IS 'MCC-коды, по которым банк не начисляет кешбэк (из PDF)';
+COMMENT ON TABLE bank_excluded_mcc IS 'MCC-коды, по которым банк не начисляет кешбэк';
 
 CREATE INDEX idx_bank_excluded_mcc_code ON bank_excluded_mcc (mcc_code);
 COMMENT ON INDEX idx_bank_excluded_mcc_code IS 'Поиск банков, исключивших MCC';

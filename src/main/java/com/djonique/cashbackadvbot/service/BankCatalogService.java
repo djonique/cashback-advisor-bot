@@ -27,10 +27,7 @@ public class BankCatalogService {
 
     private final BankRepository bankRepository;
     private final BankCategoryRepository bankCategoryRepository;
-    /*
-     * Заполняется один раз при старте и дальше только читается,
-     * поэтому I/O внутри computeIfAbsent больше нет.
-     */
+    // Заполняется один раз при старте и дальше только читается
     private volatile Map<Long, List<BankCategoryDto>> bankCategoriesCache = Map.of();
     private volatile List<BankDto> banksCache = List.of();
 

@@ -37,12 +37,12 @@ telegrambots:
 
 app:
   referral:
-    tbank: "https://tbank-online.com/baf/1IFCQluGeyX"
-    alfa: "https://alfa.me/IZguQD"
-    vtb: "https://i.spbvtb.ru/bbct4b55"
+    tbank: "https://tbank-online.com/baf/2AjCYXdPwKt"
+    alfa: "https://alfa.me/qdfoyu"
+    vtb: "https://i.spbvtb.ru/7h3cm5hm"
     ozon: "https://ozon.ru/fintech/promo/ref/EOYON8JQH"
     yandex: "https://bank.yandex.ru/invite?refid=7U2phFHXdLi"
-    wb: "https://www.wildberries.ru/wb-bank/reference/pr8I62sujQR7"
+    wb: "https://www.wildberries.ru/wb-bank/reference/c2qIDSoEMljs?refToken=c2qIDSoEMljs"
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN}
     bot-username: ${TELEGRAM_BOT_USERNAME:CashbackAdvBot}

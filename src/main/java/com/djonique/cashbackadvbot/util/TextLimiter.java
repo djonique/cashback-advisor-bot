@@ -41,7 +41,7 @@ public final class TextLimiter {
 
         int end = maxLength - ELLIPSIS.length();
         // Не разрываем суррогатную пару: иначе в сообщении останется «битый» эмодзи.
-        if (end > 0 && Character.isHighSurrogate(text.charAt(end - 1))) {
+        if (Character.isHighSurrogate(text.charAt(end - 1))) {
             end--;
         }
         return text.substring(0, end) + ELLIPSIS;

@@ -1,12 +1,5 @@
-HELP.md
-AGENTS.md
-ARCHITECTURE.md
-CONVENTIONS.md
-DOMAIN.md
-DEPLOY.md
-SHARE_BOT.md
-PROJECT_GUIDE.md
-CI_CD_SETUP.md
+/*.md
+!/README.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 *.dump

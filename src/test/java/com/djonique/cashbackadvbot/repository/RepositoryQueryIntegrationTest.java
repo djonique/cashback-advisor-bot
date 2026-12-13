@@ -84,15 +84,27 @@ class RepositoryQueryIntegrationTest {
         assertThat(staticCatalogService.findCategoryIds("продукты")).isNotEmpty();
         assertThat(staticCatalogService.findCategoryIds("па")).isEmpty();
 
-        // Магазины грузятся целиком вместе с категориями: точное сравнение — в сервисе.
+        /*
+         * Магазины грузятся целиком вместе с категориями: точное сравнение — в сервисе.
+         * Число фиксирует объём справочника из V10__add_stores.sql: если строки
+         * в миграции добавляются или удаляются, тест обязан об этом сообщить.
+         */
         assertThat(storeRepository.findAllWithCategory())
-                .hasSize(417)
+                .hasSize(415)
                 .allSatisfy(store -> assertThat(store.getCategory()).isNotNull());
         assertThat(storeRepository.findAllWithCategory())
                 .filteredOn(store -> "Пятёрочка".equals(store.getName()))
                 .singleElement()
                 .extracting(Store::getMccCode)
                 .isEqualTo("5411");
+        // РЖД относятся к ЖД-билетам (MCC 4112), а не к «транспорту» (4111).
+        assertThat(storeRepository.findAllWithCategory())
+                .filteredOn(store -> "РЖД".equals(store.getName()))
+                .singleElement()
+                .satisfies(store -> {
+                    assertThat(store.getMccCode()).isEqualTo("4112");
+                    assertThat(store.getCategory().getSlug()).isEqualTo("railway_tickets");
+                });
     }
 
     /*

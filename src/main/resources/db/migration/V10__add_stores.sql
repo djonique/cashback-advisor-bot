@@ -391,7 +391,7 @@ INSERT INTO store (name, aliases, category_id, mcc_code) VALUES
 ('Таксовичкоф', 'таксовичкоф, taksiovichkof', (SELECT id FROM category WHERE slug = 'taxi'), '4121'),
 ('Drivee', 'драйви, drivee, inDrive', (SELECT id FROM category WHERE slug = 'taxi'), '4121'),
 ('Gett', 'гетт, gett', (SELECT id FROM category WHERE slug = 'taxi'), '4121'),
-('Яндекс Такси', 'яндекс такси, yandex taxi, такси, яндекс го, yandex go', (SELECT id FROM category WHERE slug = 'taxi'), '3990'),
+('Яндекс Такси', 'яндекс такси, yandex taxi, яндекс го, yandex go', (SELECT id FROM category WHERE slug = 'taxi'), '3990'),
 
 -- ============================================================
 -- 24. КАРШЕРИНГ (MCC 7512)
@@ -450,9 +450,8 @@ INSERT INTO store (name, aliases, category_id, mcc_code) VALUES
 ('Хелиопарк', 'хелиопарк, heliopark', (SELECT id FROM category WHERE slug = 'hotels'), '7011'),
 
 -- ============================================================
--- 28. ТРАНСПОРТ (MCC 4111 / 4511 / 4214)
+-- 28. ТРАНСПОРТ (MCC 4511 / 4214)
 -- ============================================================
-('РЖД', 'ржд, rzd, российские железные дороги', (SELECT id FROM category WHERE slug = 'transport'), '4111'),
 ('Аэрофлот', 'аэрофлот, aeroflot', (SELECT id FROM category WHERE slug = 'transport'), '4511'),
 ('S7 Airlines', 's7, сибирь, s7 airlines', (SELECT id FROM category WHERE slug = 'transport'), '4511'),
 ('Россия', 'россия, rossiya', (SELECT id FROM category WHERE slug = 'transport'), '4511'),
@@ -483,8 +482,8 @@ INSERT INTO store (name, aliases, category_id, mcc_code) VALUES
 ('Aviasales', 'авиасейлс, aviasales', (SELECT id FROM category WHERE slug = 'air_tickets'), '4511'),
 ('OneTwoTrip', 'вантутрип, onetwotrip', (SELECT id FROM category WHERE slug = 'air_tickets'), '4511'),
 ('Купибилет', 'купибилет, kupibilet', (SELECT id FROM category WHERE slug = 'air_tickets'), '4511'),
-('Едем.рф', 'едем.рф, edem.rf', (SELECT id FROM category WHERE slug = 'railway_tickets'), '4111'),
-('RailRoute', 'раилроут, railroute', (SELECT id FROM category WHERE slug = 'railway_tickets'), '4111'),
+('РЖД', 'ржд, rzd, российские железные дороги', (SELECT id FROM category WHERE slug = 'railway_tickets'), '4112'),
+('RailRoute', 'раилроут, railroute', (SELECT id FROM category WHERE slug = 'railway_tickets'), '4112'),
 
 -- ============================================================
 -- 30. ОБРАЗОВАНИЕ (EDTECH, MCC 7277 / 8299)
@@ -523,7 +522,6 @@ INSERT INTO store (name, aliases, category_id, mcc_code) VALUES
 -- ============================================================
 ('Госуслуги', 'госуслуги, gosuslugi', (SELECT id FROM category WHERE slug = 'fines'), '9399'),
 ('РосШтрафы', 'росштрафы, rosshtrafy', (SELECT id FROM category WHERE slug = 'fines'), '9399'),
-('Штрафы', 'штрафы, shtrafy', (SELECT id FROM category WHERE slug = 'fines'), '9222'),
 ('Финуслуги', 'финуслуги, finuslugi', (SELECT id FROM category WHERE slug = 'fines'), '9399'),
 ('Личный кабинет налогоплательщика', 'лк налогоплательщика, lk nalog', (SELECT id FROM category WHERE slug = 'taxes'), '9311'),
 ('Налоги ФЛ', 'налоги фл, nalogi fl', (SELECT id FROM category WHERE slug = 'taxes'), '9311'),

@@ -183,9 +183,6 @@ public class TimeZoneService {
 
     /*
      * Проверяет, что строка — существующая IANA-зона.
-     *
-     * Используется при вводе от пользователя (кнопка города, Mini App), чтобы
-     * не сохранить в БД мусор, который потом придётся чинить миграцией.
      */
     public static boolean isValid(String iana) {
         return parse(iana).isPresent();
